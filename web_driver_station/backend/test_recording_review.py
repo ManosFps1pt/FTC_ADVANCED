@@ -22,14 +22,14 @@ from .recording_uploader import RecordingUploadError, UploadResult
 from .review_api import review_routes
 
 
-def record_shooter_run(recorder: RawFtcLogRecorder, session_id: str) -> Path:
+def record_shooter_run(recorder: RawFtcLogRecorder, session_id: str, *, with_gamepads: bool = False) -> Path:
     session = UUID(session_id).bytes
     connection = uuid4().bytes
 
-    def frame(**payload):
+    def frame(robot_elapsed_ns=1_000_000_000, **payload):
         return wire.Envelope(
             protocol_version=3, session_id=session, connection_id=connection,
-            robot_elapsed_ns=1_000_000_000, **payload,
+            robot_elapsed_ns=robot_elapsed_ns, **payload,
         ).SerializeToString()
 
     recorder.append(session_id, frame(hello=wire.Hello(
@@ -52,10 +52,55 @@ def record_shooter_run(recorder: RawFtcLogRecorder, session_id: str) -> Path:
                         for index, value in enumerate((3000, 3000, rpm, .279), 1)],
             ),
         ])), 3 + sample)
+    if with_gamepads:
+        observations = (
+            (100, wire.GamepadSnapshot(gamepad1=wire.Gamepad())),
+            (200, wire.GamepadSnapshot(gamepad1=wire.Gamepad(), gamepad2=wire.Gamepad(b=True))),
+            (220, wire.GamepadSnapshot(gamepad1=wire.Gamepad(a=True, left_stick_x=.75))),
+            (230, wire.GamepadSnapshot(gamepad1=wire.Gamepad())),
+            (300, wire.GamepadSnapshot(gamepad1=wire.Gamepad(), gamepad2=wire.Gamepad())),
+        )
+        for milliseconds, pads in observations:
+            recorder.append(session_id, frame(1_000_000_000 + milliseconds * 1_000_000, gamepad=pads), 100 + milliseconds)
     return recorder.close_session(session_id)
 
 
 class ReplayReviewTests(unittest.TestCase):
+    def test_driver_inputs_align_to_replay_and_keep_button_taps_between_sampled_points(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            service = RobotDataService()
+            service._raw_recorder = RawFtcLogRecorder(root)
+            replay, legacy = str(uuid4()), str(uuid4())
+            record_shooter_run(service._raw_recorder, replay, with_gamepads=True)
+            record_shooter_run(service._raw_recorder, legacy)
+            app = FastAPI()
+            app.include_router(review_routes(service))
+            with TestClient(app) as client:
+                url = f"/api/reviews/{replay}/driver-input"
+                options = {"start": .15, "end": .35, "driver": 1, "points": 2, "transition_limit": 1}
+                result = client.get(url, params=options).raise_for_status().json()
+                self.assertEqual("first_telemetry_snapshot", result["time_origin"])
+                self.assertTrue(result["replay_path"].endswith("&t=0.150"))
+                self.assertEqual(["gamepad1"], list(result["gamepads"]))
+                pad = result["gamepads"]["gamepad1"]
+                self.assertEqual(.10, pad["state_before_window"]["t_s"])
+                self.assertEqual([.2, .3], [sample["t_s"] for sample in pad["samples"]])
+                self.assertEqual({"min": 0, "max": .75}, pad["axis_ranges"]["leftStickX"])
+                self.assertEqual(2, result["transition_count"])
+                self.assertEqual({"t_s": .22, "driver": 1, "pressed": ["a"], "released": [], "previous_sample_s": .2},
+                                 result["button_transitions"][0])
+                following = client.get(url, params={**options, "transition_offset": result["next_transition_offset"]}).json()
+                self.assertEqual(["a"], following["button_transitions"][0]["released"])
+                self.assertIsNone(following["next_transition_offset"])
+                all_pads = client.get(url, params={"end": .3}).raise_for_status().json()
+                self.assertEqual(2, all_pads["gamepads"]["gamepad2"]["window_frame_count"])
+                self.assertEqual(["b"], all_pads["button_transitions"][-1]["released"])
+                self.assertEqual(422, client.get(url, params={"end": 121}).status_code)
+                empty = client.get(f"/api/reviews/{legacy}/driver-input").raise_for_status().json()
+                self.assertEqual(0, empty["gamepads"]["gamepad1"]["recorded_frame_count"])
+                self.assertEqual([], empty["button_transitions"])
+
     def test_recency_events_windows_and_mounted_replay_use_same_recording(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
+from recording_viewer.backend.driver_input import load_driver_input, summarize_driver_input
 from recording_viewer.backend.run_analysis import RunAnalysis, event_page, fingerprint, replay_path
 
 from .debugger_results import atomic_json
@@ -170,6 +171,26 @@ def review_routes(service, *, replay_base: str = "/replays/", cache_root: Path |
                 "replay_path": link(directory.name, start),
                 **analyzer.window(directory, fingerprint(streams), signals, start, end, points),
             }
+        except (FtcLogError, OSError, ValueError) as error:
+            raise HTTPException(422, str(error)) from error
+
+    @router.get("/{session_id}/driver-input")
+    def driver_input(
+        session_id: str, start: Seconds = 0, end: Seconds = 10, driver: Literal["1", "2"] | None = None,
+        points: Annotated[int, Query(ge=2, le=100)] = 30,
+        transition_offset: Annotated[int, Query(ge=0)] = 0,
+        transition_limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    ) -> dict:
+        if end <= start or end - start > 120:
+            raise HTTPException(422, "Choose a positive time window of at most 120 seconds")
+        directory, streams = source(session_id)
+        try:
+            origin, controllers = load_driver_input(tuple(streams), fingerprint(streams))
+            result = summarize_driver_input(
+                origin, controllers, start=start, end=end, driver=int(driver) if driver else None,
+                points=points, transition_offset=transition_offset, transition_limit=transition_limit,
+            )
+            return {"session_id": directory.name, "replay_path": link(directory.name, start if origin is not None else None), **result}
         except (FtcLogError, OSError, ValueError) as error:
             raise HTTPException(422, str(error)) from error
 

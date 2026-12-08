@@ -13,6 +13,7 @@ connection checks to ChatGPT.
 - `list_replays`, `get_run_report`, `get_recording_quality` — find runs and check coverage and capture quality.
 - `list_recording_metadata` — find battery index, robot version, and OpMode type for finalized replays and completed Debugger benchmarks. Filter by `run_id` or `kind` (`replay` or `debugger`). Older recordings can return `null` for missing details.
 - `list_recorded_signals`, `get_signal_window` — inspect channel units, full-window statistics, and bounded signal samples.
+- `get_driver_input_window` — inspect both gamepads' recorded sticks, triggers, and button changes. Use the same run and elapsed time window as `get_signal_window` to compare input with robot telemetry.
 - `find_shooter_dips`, `get_shooter_transitions`, `get_shooter_tracking`, `compare_shooter_runs` — inspect speed, recovery, and saturation at common RPM targets.
 - `find_voltage_sags`, `get_motor_current_report`, `find_intake_loads`, `check_encoder_health` — review electrical and feedback evidence.
 - `get_feed_gate_windows`, `get_replay_plot` — inspect commanded gate intervals and get diagnostic PNGs.

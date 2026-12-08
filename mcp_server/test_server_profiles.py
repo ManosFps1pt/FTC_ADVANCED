@@ -10,6 +10,8 @@ class ServerProfileTests(unittest.IsolatedAsyncioTestCase):
         replay = {tool.name: tool for tool in await create_replay_server().list_tools()}
         self.assertTrue(status_tools <= full)
         self.assertIn("list_recording_metadata", full)
+        self.assertIn("get_driver_input_window", full)
+        self.assertTrue(replay["get_driver_input_window"].annotations.readOnlyHint)
         self.assertTrue(status_tools | {"list_replays", "list_recording_metadata", "find_shooter_dips"} <= replay.keys())
         self.assertTrue(all(tool.annotations.readOnlyHint for tool in replay.values()))
         self.assertNotIn("launch_opmode", replay)

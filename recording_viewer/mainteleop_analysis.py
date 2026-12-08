@@ -76,21 +76,7 @@ def load_run(source: Path) -> Run:
             try:
                 envelope = wire.Envelope.FromString(record.protobuf_frame)
                 versions[envelope.protocol_version] += 1
-                body = envelope.WhichOneof("body")
-                connection = (envelope.session_id, envelope.connection_id)
-                if body == "sample_batch":
-                    revisions = {s.schema_revision for s in envelope.sample_batch.snapshots}
-                    if not revisions:
-                        raise WireProtocolError("sample batch must not be empty")
-                    payloads = [
-                        payload for revision in revisions
-                        for payload in decode_for_revision(envelope, revision, schema_maps, connection)
-                    ]
-                else:
-                    channels = {}
-                    payloads = decode(envelope, channels)
-                    if body == "schema":
-                        schema_maps[(*connection, envelope.schema.revision)] = channels
+                payloads = decode_recorded_frame(envelope, schema_maps)
             except (DecodeError, ValueError, WireProtocolError):
                 invalid_frames += 1
                 continue
@@ -139,6 +125,24 @@ def load_run(source: Path) -> Run:
         "units": {key: sorted(value) for key, value in units.items()},
     }
     return Run(t, seq, columns, info)
+
+
+def decode_recorded_frame(envelope, schema_maps):
+    body = envelope.WhichOneof("body")
+    connection = (envelope.session_id, envelope.connection_id)
+    if body == "sample_batch":
+        revisions = {sample.schema_revision for sample in envelope.sample_batch.snapshots}
+        if not revisions:
+            raise WireProtocolError("sample batch must not be empty")
+        return [
+            payload for revision in revisions
+            for payload in decode_for_revision(envelope, revision, schema_maps, connection)
+        ]
+    channels = {}
+    payloads = decode(envelope, channels)
+    if body == "schema":
+        schema_maps[(*connection, envelope.schema.revision)] = channels
+    return payloads
 
 
 def decode_for_revision(envelope, revision, schema_maps, connection):

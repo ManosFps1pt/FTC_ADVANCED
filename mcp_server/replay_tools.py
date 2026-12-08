@@ -98,6 +98,28 @@ def register_replay_tools(
         return result
 
     @mcp.tool(annotations=READ_ONLY)
+    async def get_driver_input_window(
+        start_s: Seconds = 0, end_s: Seconds = 10, run: str = "latest", driver: Literal[1, 2] | None = None,
+        points: Annotated[int, Field(ge=2, le=100)] = 30,
+        transition_offset: Offset = 0, transition_limit: Annotated[int, Field(ge=1, le=100)] = 50,
+    ) -> dict:
+        """Analyze recorded sticks, triggers, and buttons for one or both drivers over up to 120 seconds.
+
+        Use the same run and elapsed window as get_signal_window to compare inputs with telemetry.
+        Check time_origin and recorded_frame_count for missing data. Analog ranges use every
+        frame in the window. Button changes are paginated independently of the sampled timeline.
+        A change is first observed at t_s and may have occurred after previous_sample_s.
+        """
+        params = {"start": start_s, "end": end_s, "points": points,
+                  "transition_offset": transition_offset, "transition_limit": transition_limit}
+        if driver is not None:
+            params["driver"] = driver
+        query = urlencode(params)
+        result = await api_factory(timeout_s=30).get(_path(run, f"driver-input?{query}"))
+        assert isinstance(result, dict)
+        return result
+
+    @mcp.tool(annotations=READ_ONLY)
     async def find_shooter_dips(run: str = "latest", limit: Limit = 10, offset: Offset = 0) -> dict:
         """Rank stable-target RPM drops by depth, with onset, trough, gate command, voltage, duty and recovery."""
         return await _events(run, "shooter_dips", limit, offset)
