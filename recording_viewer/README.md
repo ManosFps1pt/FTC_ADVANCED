@@ -68,6 +68,9 @@ replay appear in the library.
 The hosted recording service scans for newly published finalized sessions and
 starts LED alignment for each unsynchronized video automatically. The replay
 page shows the job status and allows a failed alignment to be retried.
+To attach a clip to an existing replay, open it and choose **Upload MP4** below
+the video player (or in the empty video panel). Uploads are stored in that
+replay's `video/` folder and alignment begins after the upload finishes.
 
 Install its dependency in the laptop's web environment:
 

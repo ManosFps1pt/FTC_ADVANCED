@@ -7,6 +7,7 @@ import asyncio
 import gzip
 import json
 import os
+import shutil
 import uuid
 from collections import OrderedDict
 from datetime import datetime
@@ -16,7 +17,7 @@ from threading import Lock
 from typing import Any, Callable
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -504,6 +505,33 @@ def create_library_app(
             raise HTTPException(status_code=404, detail=f"No .ftclog files found in {directory}")
         path = original_video_at(session, index)
         return FileResponse(path, media_type="video/mp4", filename=path.name)
+
+    @app.post("/api/recordings/{session_id}/video", status_code=201)
+    def upload_library_recording_video(session_id: str, clip: UploadFile = File(...)) -> dict[str, str]:
+        session = get_recording_path(session_id)
+        if not _log_paths(session):
+            raise HTTPException(status_code=404, detail="Recording was not found")
+        filename = Path((clip.filename or "").replace("\\", "/")).name
+        if not filename or filename in {".", ".."} or Path(filename).suffix.lower() != ".mp4":
+            raise HTTPException(status_code=415, detail="Choose an MP4 video")
+        video_directory = session / "video"
+        if video_directory.is_symlink():
+            raise HTTPException(status_code=409, detail="Video folder is not writable")
+        video_directory.mkdir(exist_ok=True)
+        destination = video_directory / filename
+        if destination.exists() or destination.is_symlink():
+            raise HTTPException(status_code=409, detail="A clip with this filename already exists")
+        temporary = video_directory / f".upload-{uuid.uuid4().hex}.partial"
+        try:
+            with temporary.open("xb") as output:
+                shutil.copyfileobj(clip.file, output, length=1024 * 1024)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, destination)
+        except OSError as error:
+            temporary.unlink(missing_ok=True)
+            raise HTTPException(status_code=500, detail="Could not save the uploaded clip") from error
+        return {"name": destination.relative_to(session).as_posix()}
 
     app.include_router(video_job_routes(get_recording_path, get_recording, jobs=video_jobs),
                        prefix="/api/recordings")

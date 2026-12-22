@@ -312,6 +312,38 @@ function FieldMap({ signal, snapshot, compact = false }: { signal: Signal | unde
   </section>;
 }
 
+function VideoUpload({ sessionId }: { sessionId: string }) {
+  const [uploading, setUploading] = useState(false);
+  const [message, setMessage] = useState("");
+  const choose = async (file?: File) => {
+    if (!file) return;
+    const body = new FormData();
+    body.append("clip", file, file.name);
+    setUploading(true);
+    setMessage("");
+    try {
+      const response = await fetch(`api/recordings/${sessionId}/video`, { method: "POST", body });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(typeof detail?.detail === "string" ? detail.detail : "Video upload failed.");
+      }
+      setMessage("Upload complete. LED alignment will start automatically.");
+      window.location.reload();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Video upload failed.");
+    } finally {
+      setUploading(false);
+    }
+  };
+  return <div className="video-upload"><label className="button-like">{uploading ? "Uploading video…" : "Upload MP4"}
+    <input type="file" accept="video/mp4,.mp4" disabled={uploading} onChange={event => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = "";
+      void choose(file);
+    }} />
+  </label>{message && <small role="status">{message}</small>}</div>;
+}
+
 function RecordingApp() {
   const [library, setLibrary] = useState<LibraryRecording[] | null>(null);
   const [selectedRecordingId, setSelectedRecordingId] = useState(() => new URLSearchParams(window.location.search).get("recording"));
@@ -496,8 +528,9 @@ function RecordingApp() {
         }}>{recording.videoClips.map(clip => <option value={clip.index} key={clip.index}>{clip.name}</option>)}</select></label>}
       </ReplayVideo> : <section className="replay-video panel">
         <div className="video-heading"><strong>No video in this recording</strong></div>
-        <div className="black-frame">Add an MP4 inside this recording’s session folder to enable playback.</div>
+        <div className="black-frame"><div>Add a video clip to this recording.</div><VideoUpload sessionId={selectedRecordingId} /></div>
       </section>}
+      {selectedVideo && !showTheater && <VideoUpload sessionId={selectedRecordingId} />}
       {showTheater && syncedVideo ? <>
         <TheaterHeader title={title} overlays={overlays} toggleOverlay={toggleOverlay} tracePicker={tracePicker}
           exportOptions={{ ...syncedVideo, duration, title, frameAt: seconds => exportFrameAt(recording, overlays, {
