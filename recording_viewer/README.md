@@ -65,6 +65,10 @@ verifies the known host, uploads to `.incoming/<session-id>`, and renames the
 remote directory only after every file completes. That final rename makes a
 replay appear in the library.
 
+The hosted recording service scans for newly published finalized sessions and
+starts LED alignment for each unsynchronized video automatically. The replay
+page shows the job status and allows a failed alignment to be retried.
+
 Install its dependency in the laptop's web environment:
 
 ```powershell

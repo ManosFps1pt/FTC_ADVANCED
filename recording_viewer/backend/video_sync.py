@@ -239,9 +239,9 @@ class VideoJobs:
                 self._active = None
 
 
-def video_job_routes(recording_path, load_recording) -> APIRouter:
+def video_job_routes(recording_path, load_recording, *, jobs: VideoJobs | None = None) -> APIRouter:
     router = APIRouter()
-    jobs = VideoJobs()
+    jobs = jobs or VideoJobs()
 
     def get_clip(session_id: str, index: int) -> Path:
         return original_video_at(recording_path(session_id).resolve(), index)

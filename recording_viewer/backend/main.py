@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import gzip
 import json
 import os
@@ -24,6 +25,7 @@ from pydantic import TypeAdapter
 
 from recording_viewer.backend.replay_markers import ReplayMarker, ReplayMarkerStore
 from recording_viewer.backend.video_sync import (
+    VideoJobs,
     is_original_video,
     is_video_sync_artifact,
     original_video_at,
@@ -384,12 +386,16 @@ def create_app(recording_directory: Path) -> FastAPI:
     return app
 
 
-def create_library_app(recordings_root: Path, *, excluded: Callable[[], set[str]] | None = None) -> FastAPI:
+def create_library_app(
+    recordings_root: Path, *, excluded: Callable[[], set[str]] | None = None,
+    auto_align_interval_s: float | None = None,
+) -> FastAPI:
     """Serve an index of completed recordings and load one on demand."""
 
     library = RecordingLibrary(recordings_root)
     replay_cache = ReplayResponseCache()
     markers = ReplayMarkerStore(recordings_root)
+    video_jobs = VideoJobs()
     app = FastAPI(title="FTC Recording Viewer", docs_url=None, redoc_url=None)
     install_result_reads(app, DebuggerResults(recordings_root))
     app.add_middleware(
@@ -499,8 +505,49 @@ def create_library_app(recordings_root: Path, *, excluded: Callable[[], set[str]
         path = original_video_at(session, index)
         return FileResponse(path, media_type="video/mp4", filename=path.name)
 
-    app.include_router(video_job_routes(get_recording_path, get_recording),
+    app.include_router(video_job_routes(get_recording_path, get_recording, jobs=video_jobs),
                        prefix="/api/recordings")
+
+    alignment_task: asyncio.Task | None = None
+    if auto_align_interval_s is not None:
+        async def align_uploaded_clips() -> None:
+            while True:
+                excluded_ids = excluded() if excluded is not None else set()
+                for item in library.list():
+                    session_id = item["id"]
+                    if session_id in excluded_ids:
+                        continue
+                    try:
+                        session = library.recording_path(session_id)
+                    except RecordingLoadError:
+                        continue
+                    if not _log_paths(session):
+                        continue
+                    for clip in original_videos(session):
+                        state = video_jobs.status(clip)
+                        if state["sync"] is not None or state["running"] is not None or state["error"] is not None:
+                            continue
+                        try:
+                            video_jobs.start(clip, lambda session_id=session_id: get_recording(session_id), "sync")
+                        except HTTPException as error:
+                            if error.status_code == 409:
+                                break
+                            raise
+                await asyncio.sleep(auto_align_interval_s)
+
+        @app.on_event("startup")
+        async def start_alignment_worker() -> None:
+            nonlocal alignment_task
+            alignment_task = asyncio.create_task(align_uploaded_clips(), name="align-uploaded-videos")
+
+        @app.on_event("shutdown")
+        async def stop_alignment_worker() -> None:
+            if alignment_task is not None:
+                alignment_task.cancel()
+                try:
+                    await alignment_task
+                except asyncio.CancelledError:
+                    pass
     _mount_frontend(app)
     return app
 
@@ -509,7 +556,7 @@ def create_configured_app() -> FastAPI:
     """Uvicorn factory for the deployed recording-library service."""
 
     recordings_root = Path(os.getenv("FTC_RECORDING_DIR", "/srv/ftc-recordings"))
-    return create_library_app(recordings_root)
+    return create_library_app(recordings_root, auto_align_interval_s=3.0)
 
 
 def _mount_frontend(app: FastAPI) -> None:
