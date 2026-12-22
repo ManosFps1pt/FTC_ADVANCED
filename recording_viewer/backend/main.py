@@ -509,7 +509,7 @@ def create_library_app(
     @app.post("/api/recordings/{session_id}/video", status_code=201)
     def upload_library_recording_video(session_id: str, clip: UploadFile = File(...)) -> dict[str, str]:
         session = get_recording_path(session_id)
-        if not _log_paths(session):
+        if not _log_paths(session / "raw"):
             raise HTTPException(status_code=404, detail="Recording was not found")
         filename = Path((clip.filename or "").replace("\\", "/")).name
         if not filename or filename in {".", ".."} or Path(filename).suffix.lower() != ".mp4":
@@ -549,7 +549,7 @@ def create_library_app(
                         session = library.recording_path(session_id)
                     except RecordingLoadError:
                         continue
-                    if not _log_paths(session):
+                    if not _log_paths(session / "raw"):
                         continue
                     for clip in original_videos(session):
                         state = video_jobs.status(clip)
