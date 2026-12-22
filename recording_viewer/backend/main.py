@@ -13,7 +13,7 @@ from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
-from typing import Any
+from typing import Any, Callable
 
 import uvicorn
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
@@ -386,7 +386,9 @@ def create_app(recording_directory: Path) -> FastAPI:
     return app
 
 
-def create_library_app(recordings_root: Path) -> FastAPI:
+def create_library_app(
+    recordings_root: Path, *, excluded: Callable[[], set[str]] | None = None,
+) -> FastAPI:
     """Serve an index of completed recordings and load one on demand."""
 
     library = RecordingLibrary(recordings_root)
