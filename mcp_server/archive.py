@@ -14,6 +14,8 @@ from web_driver_station.backend.ftclog import FtcLogError
 from web_driver_station.backend.recording_metadata import RECORDING_METADATA_FILE
 from web_driver_station.backend.review_api import review_routes
 from web_driver_station.backend.saved_runs import saved_runs
+from web_driver_station.backend.debugger_results import DebuggerResults
+from web_driver_station.backend.debugger_api import install_result_reads
 
 from .backend_client import DriverStationApi
 from .replay_tools import register_replay_tools
@@ -74,6 +76,7 @@ def create_archive_server(root: Path, cache_root: Path, viewer_url: str, *, port
         raise ValueError("Use an HTTPS replay viewer URL without credentials, a query, or a fragment")
 
     reviews = FastAPI(openapi_url=None)
+    install_result_reads(reviews, DebuggerResults(source.root))
     reviews.include_router(review_routes(source, replay_base=viewer_url.rstrip("/") + "/",
                                         cache_root=cache_root, writable=False))
 
@@ -88,11 +91,12 @@ def create_archive_server(root: Path, cache_root: Path, viewer_url: str, *, port
         port=port,
         instructions=(
             "Analyze finalized recordings uploaded to Oracle. Resolve the recording ID with list_replays, "
-            "check coverage and capture quality, and cite timestamped replay links. Times are seconds since "
-            "the first telemetry snapshot. Gate commands indicate intent. A confirmed shot requires piece-passage evidence."
+            "check coverage and capture quality, explore the recorded signals and driver inputs, and cite "
+            "timestamped replay links. Times are seconds since the first telemetry snapshot. Interpret "
+            "signals from the recording catalog and metadata; do not assume particular hardware names or libraries."
         ),
     )
-    register_replay_tools(server, archive_api)
+    register_replay_tools(server, archive_api, include_specialized=False)
     return server
 
 

@@ -13,10 +13,10 @@ connection checks to ChatGPT.
 - `list_replays`, `get_run_report`, `get_recording_quality` — find runs and check coverage and capture quality.
 - `list_recording_metadata` — find battery index, robot version, and OpMode type for finalized replays and completed Debugger benchmarks. Filter by `run_id` or `kind` (`replay` or `debugger`). Older recordings can return `null` for missing details.
 - `list_recorded_signals`, `get_signal_window` — inspect channel units, full-window statistics, and bounded signal samples.
+- `get_recording_report`, `get_recorded_event_page` — query report sections and event categories by ID.
 - `get_driver_input_window` — inspect both gamepads' recorded sticks, triggers, and button changes. Use the same run and elapsed time window as `get_signal_window` to compare input with robot telemetry.
-- `find_shooter_dips`, `get_shooter_transitions`, `get_shooter_tracking`, `compare_shooter_runs` — inspect speed, recovery, and saturation at common RPM targets.
-- `find_voltage_sags`, `get_motor_current_report`, `find_intake_loads`, `check_encoder_health` — review electrical and feedback evidence.
-- `get_feed_gate_windows`, `get_replay_plot` — inspect commanded gate intervals and get diagnostic PNGs.
+- `get_recording_report`, `get_recorded_event_page`, `get_replay_plot` — inspect advertised analysis sections, event categories, and diagnostic plots.
+- Local MCP mode also exposes BIOBUZZ-specific analyses; Oracle replay mode keeps its tool surface generic and recording-driven.
 
 Start an investigation with `list_replays`, then reuse the selected UUID for
 every tool call. Timestamps are seconds from the first telemetry sample.
@@ -157,7 +157,8 @@ video through its own API.
 recordings on Oracle. It binds to `127.0.0.1:8003/mcp` and uses the same
 measurements as the laptop. The recording directory is read-only and derived
 reports and plots go to a separate cache. The HTTPS viewer continues to serve
-the timestamped replay links.
+the timestamped replay links. Use `list_recording_metadata(kind="debugger")` to find a
+benchmark, then `get_debugger_result(run_id)` to read its manifest and analyzed report.
 
 1. Put this source tree in `/opt/ftc-replay-mcp` on Oracle. Create a Python
    3.11+ virtual environment at `.venv` and install `mcp_server/requirements-archive.txt`.

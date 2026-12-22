@@ -370,6 +370,7 @@ function RecordingApp() {
   };
 
   const signals = useMemo(() => recording?.catalog?.signals.filter(signal => signal.valueType === "float64" || signal.valueType === "int64") ?? [], [recording]);
+  const textSignals = useMemo(() => recording?.catalog?.signals.filter(signal => signal.valueType === "string" || signal.valueType === "enum") ?? [], [recording]);
   const localizationSignal = useMemo(() => recording?.catalog?.signals.find(signal => signal.valueType === "pose2d" && signal.role === "measured"), [recording]);
   useEffect(() => setSelected(previous => previous.length ? previous.filter(id => signals.some(signal => signal.id === id)) : signals.slice(0, MAX_TRACES).map(signal => signal.id)), [signals]);
   const startNs = recording?.snapshots.length ? timeNs(recording.snapshots[0]) : 0;
@@ -480,6 +481,7 @@ function RecordingApp() {
     {recording.logFiles.some(name => name.endsWith(".partial")) && <section className="panel" role="status"><strong>Interrupted recording</strong><p>The connection ended before a clean stop. Captured telemetry is preserved; some samples may be missing.</p></section>}
     <section className="timeline panel"><div><div><p className="eyebrow">Snapshot master clock · whole recording</p><strong>{snapshot ? `Sample #${snapshot.sampleSequence}${snapshot.highlighted ? ` · Highlighted by ${snapshot.highlightSource === "telemetry_lab" ? "Telemetry Lab" : "Control Hub"}` : ""}` : "No snapshots"}</strong><span>{formatTime(elapsed)} / {formatTime(duration)}</span></div><button onClick={togglePlayback} disabled={!snapshot}>{playing ? "Pause" : "Play"}</button></div><input type="range" aria-label="Replay position" min="0" max={duration} step="0.001" value={playbackSeconds} onChange={event => { setPlaying(false); seek(Number(event.target.value)); }} />{markerRail}<div className="timeline-scale"><span>Start</span><span>End</span></div>{scrubber}</section>
     <MarkerList {...markerProps} />
+    {textSignals.length > 0 && <section className="panel" aria-label="Recorded text diagnostics"><p className="eyebrow">Recorded diagnostics</p><div className="diagnostic-log-list">{textSignals.map(signal => <article key={signal.id}><strong>{signal.label}</strong><pre>{String(snapshot?.values[signal.id] ?? "—")}</pre></article>)}</div></section>}
     </>}
     <section className={showTheater ? "theater-stage" : "replay-console"}>
       {!showTheater && <aside className="trace-column panel">

@@ -210,6 +210,18 @@ class VideoJobs:
                 } if export else None,
             }
 
+    def delete(self, clip: Path) -> None:
+        with self._lock:
+            if self._active is not None and self._active[0] == clip:
+                raise HTTPException(409, "Wait for the video job to finish before deleting this clip")
+            try:
+                clip.unlink()
+                _sync_path(clip).unlink(missing_ok=True)
+                _export_path(clip).unlink(missing_ok=True)
+            except OSError as error:
+                raise HTTPException(409, "Could not remove the video clip") from error
+            self._errors.pop(clip, None)
+
     def _run(self, clip: Path, load_recording, operation: Operation) -> None:
         error = None
         try:
@@ -252,5 +264,9 @@ def video_job_routes(recording_path, load_recording) -> APIRouter:
         output = _export_path(clip)
         return FileResponse(output, media_type="video/mp4", filename=output.name,
                             headers={"Cache-Control": "no-store"})
+
+    @router.delete("/{session_id}/video/{index}", status_code=204)
+    def delete(session_id: str, index: int):
+        jobs.delete(get_clip(session_id, index))
 
     return router

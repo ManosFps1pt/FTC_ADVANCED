@@ -306,6 +306,47 @@ async def select_free_spin_tool(node_id: str) -> dict[str, Any]:
     return result
 
 
+@mcp.tool(title="List registered debugger capabilities", annotations=READ_ONLY)
+async def list_debugger_capabilities() -> dict[str, Any]:
+    """List the robot's advertised debugger nodes and their capability metadata."""
+    status = await _api().get("/api/debug/status")
+    assert isinstance(status, dict)
+    manifest = status.get("manifest")
+    if not isinstance(manifest, dict):
+        return {"revision": None, "nodes": []}
+    return {
+        "revision": manifest.get("revision"),
+        "nodes": [
+            {key: value for key, value in node.items()
+             if key in {"id", "parentId", "label", "kind", "enabled", "riskClass", "description"}}
+            for node in manifest.get("nodes", []) if isinstance(node, dict)
+        ],
+    }
+
+
+@mcp.tool(title="Set an advertised debugger parameter", annotations=DEBUGGER_CONTROL)
+async def set_debugger_parameter(
+    node_id: str, tool_instance_id: str, parameter_id: str,
+    value: str | float | bool, duration_ms: int = 500,
+) -> dict[str, Any]:
+    """Set a writable, advertised parameter on an armed free-spin tool for a bounded duration."""
+    if not 1 <= duration_ms <= 500:
+        raise ValueError("duration_ms must be between 1 and 500")
+    status = await _api().get("/api/debug/status")
+    assert isinstance(status, dict)
+    ready = _ready_free_spin_tool(status, node_id, tool_instance_id)
+    parameter = next((item for item in ready.get("parameters", [])
+                      if item.get("id") == parameter_id), None)
+    if not isinstance(parameter, dict) or not parameter.get("writable"):
+        raise ValueError("The selected tool does not advertise this writable parameter")
+    result = await _api().post("/api/debug/parameters", {
+        "node_id": node_id, "tool_instance_id": tool_instance_id,
+        "parameter_id": parameter_id, "value": value, "ttl_ms": duration_ms,
+    })
+    assert isinstance(result, dict)
+    return result
+
+
 @mcp.tool(title="Set free-spin motor power", annotations=DEBUGGER_CONTROL)
 async def set_free_spin_motor_power(
     node_id: str, tool_instance_id: str, power: float, duration_ms: int = 500

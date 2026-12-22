@@ -21,13 +21,14 @@ async function videoRequest(url: string, operation?: Operation): Promise<VideoSt
   return response.json();
 }
 
-export function ReplayVideo({ clip, children, playbackSeconds, playing, onSyncedClip, onTogglePlayback }: {
+export function ReplayVideo({ clip, children, playbackSeconds, playing, onSyncedClip, onTogglePlayback, onDelete }: {
   clip: { name: string; url: string };
   children?: ReactNode;
   playbackSeconds: number;
   playing: boolean;
   onSyncedClip: (clip: { url: string; delay: number } | null) => void;
   onTogglePlayback?: () => void;
+  onDelete?: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [duration, setDuration] = useState<number | null>(null);
@@ -36,9 +37,16 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
   const [pending, setPending] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [statusAttempt, setStatusAttempt] = useState(0);
+  const autoSyncStarted = useRef(false);
   const running = status?.running;
   const needsStatus = status === null || Boolean(running);
   const savedDelay = status?.sync?.video_delay_seconds ?? null;
+
+  useEffect(() => {
+    if (!status || status.sync || status.running || status.error || autoSyncStarted.current) return;
+    autoSyncStarted.current = true;
+    void start("sync");
+  }, [status]);
 
   useEffect(() => {
     onSyncedClip(savedDelay === null ? null : { url: clip.url, delay: savedDelay });
@@ -80,7 +88,7 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
     if (!playing && !video.paused) video.pause();
   }, [playing, videoTime, visible]);
 
-  const start = async (operation: Operation) => {
+  async function start(operation: Operation) {
     setPending(true);
     setRequestError(null);
     try {
@@ -90,14 +98,30 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
     } finally {
       setPending(false);
     }
-  };
+  }
   const busy = pending || Boolean(running);
+  const removeClip = async () => {
+    if (!window.confirm(`Delete ${clip.name}?`)) return;
+    setPending(true);
+    try {
+      const response = await fetch(clip.url, { method: "DELETE" });
+      if (!response.ok) {
+        const message = await response.json().catch(() => null);
+        setRequestError(typeof message?.detail === "string" ? message.detail : "Could not delete this clip.");
+      } else window.location.reload();
+    } catch {
+      setRequestError("Could not contact the replay service.");
+    } finally {
+      setPending(false);
+    }
+  };
 
   return <section className="replay-video panel">
     <div className="replay-video-header">
       <div className="video-heading">
         <div><p className="eyebrow">Synchronized camera</p><strong>{clip.name}</strong></div>
         {children}
+        {onDelete ? <button type="button" onClick={onDelete}>Delete clip</button> : <button type="button" onClick={() => void removeClip()}>Delete clip</button>}
       </div>
       <div className="video-actions">
         <button type="button" onClick={() => status ? void start("sync") : setStatusAttempt(value => value + 1)}

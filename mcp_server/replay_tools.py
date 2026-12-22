@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Callable
 from typing import Annotated, Literal
+import re
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -28,7 +29,10 @@ def _path(run: str, suffix: str) -> str:
 
 def register_replay_tools(
     mcp: FastMCP, api_factory: Callable[..., DriverStationApi] = DriverStationApi,
+    *, include_specialized: bool = True,
 ) -> None:
+    def specialized_tool(function):
+        return mcp.tool(annotations=READ_ONLY)(function) if include_specialized else function
     async def _report(run: str, section: str) -> dict:
         result = await api_factory(timeout_s=30).get(_path(run, f"report?section={section}"))
         assert isinstance(result, dict)
@@ -38,6 +42,24 @@ def register_replay_tools(
         result = await api_factory(timeout_s=30).get(_path(run, f"events/{kind}?limit={limit}&offset={offset}"))
         assert isinstance(result, dict)
         return result
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_recording_report(
+        run: str = "latest",
+        section: Literal["overview", "quality", "shooter", "electrical", "intake", "encoders"] = "overview",
+    ) -> dict:
+        """Read an available analysis section for a replay, independent of robot hardware naming."""
+        return await _report(run, section)
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_recorded_event_page(
+        category: Annotated[str, Field(min_length=1, max_length=48)],
+        run: str = "latest", limit: Limit = 10, offset: Offset = 0,
+    ) -> dict:
+        """Read a page of a recorded event category by its advertised analysis category ID."""
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,47}", category):
+            raise ValueError("category must be a lowercase analysis category ID")
+        return await _events(run, category, limit, offset)
 
     @mcp.tool(annotations=READ_ONLY)
     async def list_replays(search: Annotated[str, Field(max_length=120)] = "", limit: Limit = 10,
@@ -64,6 +86,13 @@ def register_replay_tools(
         if kind is not None:
             params["kind"] = kind
         result = await api_factory().get(f"/api/reviews/metadata?{urlencode(params)}")
+        assert isinstance(result, dict)
+        return result
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_debugger_result(run_id: UUID) -> dict:
+        """Return a saved debugger benchmark result, including its manifest and analyzed report."""
+        result = await api_factory(timeout_s=30).get(f"/api/debug/results/{run_id}")
         assert isinstance(result, dict)
         return result
 
@@ -119,17 +148,17 @@ def register_replay_tools(
         assert isinstance(result, dict)
         return result
 
-    @mcp.tool(annotations=READ_ONLY)
+    @specialized_tool
     async def find_shooter_dips(run: str = "latest", limit: Limit = 10, offset: Offset = 0) -> dict:
         """Rank stable-target RPM drops by depth, with onset, trough, gate command, voltage, duty and recovery."""
         return await _events(run, "shooter_dips", limit, offset)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @specialized_tool
     async def get_shooter_transitions(run: str = "latest", limit: Limit = 10, offset: Offset = 0) -> dict:
         """List shooter cold starts, coasting starts and target changes with observed readiness and overshoot."""
         return await _events(run, "shooter_transitions", limit, offset)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @specialized_tool
     async def get_shooter_tracking(run: str = "latest") -> dict:
         """Analyze steady shooter targets, measured RPM error, full-duty time and voltage by target."""
         return await _report(run, "shooter")
@@ -144,7 +173,7 @@ def register_replay_tools(
         """Review per-motor current, peak times, integrated load and activity combinations in a saved run."""
         return await _report(run, "electrical")
 
-    @mcp.tool(annotations=READ_ONLY)
+    @specialized_tool
     async def find_intake_loads(run: str = "latest", limit: Limit = 10, offset: Offset = 0) -> dict:
         """Find sustained forward intake intervals with high current and slow measured encoder movement."""
         return await _events(run, "intake_loads", limit, offset)
@@ -154,12 +183,12 @@ def register_replay_tools(
         """Check how often powered motors reported nonzero velocity. Missing samples or low exposure limit conclusions."""
         return await _report(run, "encoders")
 
-    @mcp.tool(annotations=READ_ONLY)
+    @specialized_tool
     async def get_feed_gate_windows(run: str = "latest", limit: Limit = 10, offset: Offset = 0) -> dict:
         """List open gate windows from the BIOBUZZ command proxy. These windows do not establish piece passage."""
         return await _events(run, "gate_windows", limit, offset)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @specialized_tool
     async def compare_shooter_runs(baseline: str, candidate: str) -> dict:
         """Compare steady shooter metrics at shared RPM targets. Consider voltage and test conditions when interpreting deltas."""
         first, second = await asyncio.gather(_report(baseline, "shooter"), _report(candidate, "shooter"))
