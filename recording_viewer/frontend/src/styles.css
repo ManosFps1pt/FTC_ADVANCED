@@ -41,3 +41,4 @@ main:not(.library) { width: calc(100% - 1.5rem); max-width: none; }
 .video-upload label { display: inline-flex; align-items: center; border: 1px solid #3c78a7; border-radius: 7px; padding: .5rem .75rem; background: #123553; color: #e6edf7; cursor: pointer; font-size: .75rem; font-weight: 700; }
 .video-upload input[type="file"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 .video-upload small { color: #9fb0c4; }
+.video-upload progress { flex: 1 1 12rem; height: .7rem; accent-color: #47b8ff; }

@@ -315,33 +315,52 @@ function FieldMap({ signal, snapshot, compact = false }: { signal: Signal | unde
 function VideoUpload({ sessionId }: { sessionId: string }) {
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState("");
+  const [progress, setProgress] = useState<number | null>(null);
   const choose = async (file?: File) => {
     if (!file) return;
     const body = new FormData();
     body.append("clip", file, file.name);
     setUploading(true);
     setMessage("");
+    setProgress(0);
     try {
-      const response = await fetch(`api/recordings/${sessionId}/video`, { method: "POST", body });
-      if (!response.ok) {
-        const detail = await response.json().catch(() => null);
-        throw new Error(typeof detail?.detail === "string" ? detail.detail : "Video upload failed.");
-      }
+      await new Promise<void>((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        request.open("POST", `api/recordings/${sessionId}/video`);
+        request.upload.onprogress = event => {
+          if (event.lengthComputable) setProgress(Math.round(event.loaded / event.total * 100));
+          else setProgress(null);
+        };
+        request.onerror = () => reject(new Error("Could not contact the replay service."));
+        request.onload = () => {
+          if (request.status >= 200 && request.status < 300) resolve();
+          else {
+            let detail = "Video upload failed.";
+            try {
+              const response = JSON.parse(request.responseText) as { detail?: unknown };
+              if (typeof response.detail === "string") detail = response.detail;
+            } catch { /* The server may return a plain-text error. */ }
+            reject(new Error(detail));
+          }
+        };
+        request.send(body);
+      });
       setMessage("Upload complete. LED alignment will start automatically.");
       window.location.reload();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Video upload failed.");
     } finally {
       setUploading(false);
+      setProgress(null);
     }
   };
-  return <div className="video-upload"><label className="button-like">{uploading ? "Uploading video…" : "Upload MP4"}
+  return <div className="video-upload"><label className="button-like">{uploading ? `Uploading video${progress === null ? "…" : ` · ${progress}%`}` : "Upload MP4"}
     <input type="file" accept="video/mp4,.mp4" disabled={uploading} onChange={event => {
       const file = event.currentTarget.files?.[0];
       event.currentTarget.value = "";
       void choose(file);
     }} />
-  </label>{message && <small role="status">{message}</small>}</div>;
+  </label>{message && <small role="status">{message}</small>}{uploading && <progress aria-label="Video upload progress" max="100" value={progress ?? undefined} />}</div>;
 }
 
 function RecordingApp() {
