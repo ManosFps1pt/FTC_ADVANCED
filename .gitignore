@@ -88,6 +88,7 @@ robot.glb
 *.wav
 *.mp3
 *.mp4
-manim/
+manim/*
+!manim/*.py
 output/
 
