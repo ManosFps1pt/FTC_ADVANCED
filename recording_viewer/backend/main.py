@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import gzip
 import json
 import os
@@ -14,7 +13,7 @@ from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
-from typing import Any, Callable
+from typing import Any
 
 import uvicorn
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
@@ -387,10 +386,7 @@ def create_app(recording_directory: Path) -> FastAPI:
     return app
 
 
-def create_library_app(
-    recordings_root: Path, *, excluded: Callable[[], set[str]] | None = None,
-    auto_align_interval_s: float | None = None,
-) -> FastAPI:
+def create_library_app(recordings_root: Path) -> FastAPI:
     """Serve an index of completed recordings and load one on demand."""
 
     library = RecordingLibrary(recordings_root)
@@ -531,51 +527,11 @@ def create_library_app(
         except OSError as error:
             temporary.unlink(missing_ok=True)
             raise HTTPException(status_code=500, detail="Could not save the uploaded clip") from error
+        video_jobs.enqueue(destination, lambda: get_recording(session_id), "sync")
         return {"name": destination.relative_to(session).as_posix()}
 
     app.include_router(video_job_routes(get_recording_path, get_recording, jobs=video_jobs),
                        prefix="/api/recordings")
-
-    alignment_task: asyncio.Task | None = None
-    if auto_align_interval_s is not None:
-        async def align_uploaded_clips() -> None:
-            while True:
-                excluded_ids = excluded() if excluded is not None else set()
-                for item in library.list():
-                    session_id = item["id"]
-                    if session_id in excluded_ids:
-                        continue
-                    try:
-                        session = library.recording_path(session_id)
-                    except RecordingLoadError:
-                        continue
-                    if not _log_paths(session / "raw"):
-                        continue
-                    for clip in original_videos(session):
-                        state = video_jobs.status(clip)
-                        if state["sync"] is not None or state["running"] is not None or state["error"] is not None:
-                            continue
-                        try:
-                            video_jobs.start(clip, lambda session_id=session_id: get_recording(session_id), "sync")
-                        except HTTPException as error:
-                            if error.status_code == 409:
-                                break
-                            raise
-                await asyncio.sleep(auto_align_interval_s)
-
-        @app.on_event("startup")
-        async def start_alignment_worker() -> None:
-            nonlocal alignment_task
-            alignment_task = asyncio.create_task(align_uploaded_clips(), name="align-uploaded-videos")
-
-        @app.on_event("shutdown")
-        async def stop_alignment_worker() -> None:
-            if alignment_task is not None:
-                alignment_task.cancel()
-                try:
-                    await alignment_task
-                except asyncio.CancelledError:
-                    pass
     _mount_frontend(app)
     return app
 
@@ -584,7 +540,7 @@ def create_configured_app() -> FastAPI:
     """Uvicorn factory for the deployed recording-library service."""
 
     recordings_root = Path(os.getenv("FTC_RECORDING_DIR", "/srv/ftc-recordings"))
-    return create_library_app(recordings_root, auto_align_interval_s=3.0)
+    return create_library_app(recordings_root)
 
 
 def _mount_frontend(app: FastAPI) -> None:

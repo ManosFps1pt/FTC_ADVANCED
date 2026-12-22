@@ -181,13 +181,16 @@ class VideoJobs:
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="video-sync")
         self._lock = Lock()
         self._active: tuple[Path, Operation] | None = None
+        self._queued: dict[Path, Operation] = {}
         self._errors: dict[Path, str] = {}
 
     def start(self, clip: Path, load_recording, operation: Operation) -> None:
         with self._lock:
             if self._active == (clip, operation):
                 return
-            if self._active is not None:
+            if self._queued.get(clip) == operation:
+                return
+            if self._active is not None or self._queued:
                 raise HTTPException(409, "Another video job is running. Try again when it finishes.")
             if operation == "export" and _read_sync(clip) is None:
                 raise HTTPException(409, "Sync the video before exporting")
@@ -195,9 +198,24 @@ class VideoJobs:
             self._errors.pop(clip, None)
             self._executor.submit(self._run, clip, load_recording, operation)
 
+    def enqueue(self, clip: Path, load_recording, operation: Operation) -> None:
+        """Queue automatic work without delaying the completed file upload."""
+        with self._lock:
+            if self._active == (clip, operation) or self._queued.get(clip) == operation:
+                return
+            if clip in self._queued:
+                raise HTTPException(409, "A different video job is already queued for this clip.")
+            if operation == "export" and _read_sync(clip) is None:
+                raise HTTPException(409, "Sync the video before exporting")
+            self._queued[clip] = operation
+            self._errors.pop(clip, None)
+            self._executor.submit(self._run_queued, clip, load_recording, operation)
+
     def status(self, clip: Path) -> dict:
         with self._lock:
-            running = self._active[1] if self._active and self._active[0] == clip else None
+            running = "queued" if clip in self._queued else (
+                self._active[1] if self._active and self._active[0] == clip else None
+            )
             sync = _read_sync(clip)
             export = _published_export(clip, sync)
             return {
@@ -212,7 +230,7 @@ class VideoJobs:
 
     def delete(self, clip: Path) -> None:
         with self._lock:
-            if self._active is not None and self._active[0] == clip:
+            if (self._active is not None and self._active[0] == clip) or clip in self._queued:
                 raise HTTPException(409, "Wait for the video job to finish before deleting this clip")
             try:
                 clip.unlink()
@@ -221,6 +239,14 @@ class VideoJobs:
             except OSError as error:
                 raise HTTPException(409, "Could not remove the video clip") from error
             self._errors.pop(clip, None)
+
+    def _run_queued(self, clip: Path, load_recording, operation: Operation) -> None:
+        with self._lock:
+            if self._queued.get(clip) != operation:
+                return
+            del self._queued[clip]
+            self._active = (clip, operation)
+        self._run(clip, load_recording, operation)
 
     def _run(self, clip: Path, load_recording, operation: Operation) -> None:
         error = None
@@ -236,7 +262,8 @@ class VideoJobs:
             with self._lock:
                 if error:
                     self._errors[clip] = error
-                self._active = None
+                if self._active == (clip, operation):
+                    self._active = None
 
 
 def video_job_routes(recording_path, load_recording, *, jobs: VideoJobs | None = None) -> APIRouter:

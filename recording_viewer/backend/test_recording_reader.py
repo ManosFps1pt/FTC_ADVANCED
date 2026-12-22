@@ -169,6 +169,37 @@ class RecordingReaderTests(unittest.TestCase):
             self.assertIsNone(RecordingLibrary(root).list()[0]["metadata"])
             self.assertIsNone(Recording(root / complete_id).browser_model()["metadata"])
 
+    def test_video_upload_queues_alignment_after_saving_the_clip(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            session_id = str(uuid.uuid4())
+            recorder = RawFtcLogRecorder(root)
+            hello = wire.Envelope(
+                protocol_version=2,
+                session_id=uuid.UUID(session_id).bytes,
+                connection_id=uuid.uuid4().bytes,
+                connection_sequence=1,
+                hello=wire.Hello(robot_id="robot", robot_name="Replay Bot", op_mode_name="Test"),
+            )
+            recorder.append(
+                session_id,
+                hello.SerializeToString(),
+                1,
+            )
+            recorder.close_session(session_id)
+
+            with patch("recording_viewer.backend.main.VideoJobs.enqueue") as enqueue:
+                with TestClient(create_library_app(root)) as client:
+                    response = client.post(
+                        f"/api/recordings/{session_id}/video",
+                        files={"clip": ("camera.mp4", b"test MP4", "video/mp4")},
+                    )
+
+            self.assertEqual(201, response.status_code)
+            self.assertEqual({"name": "video/camera.mp4"}, response.json())
+            self.assertEqual(b"test MP4", (root / session_id / "video" / "camera.mp4").read_bytes())
+            self.assertEqual("sync", enqueue.call_args.args[-1])
+
     def test_reads_incidents_and_telemetry_lab_command_confirmations(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             recordings_root = Path(temporary_directory)

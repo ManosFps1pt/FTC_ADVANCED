@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 
 type Operation = "sync" | "export";
 type VideoStatus = {
-  running: Operation | null;
+  running: Operation | "queued" | null;
   error: string | null;
   sync: { video_delay_seconds: number; matched_edges: number } | null;
   export: { telemetry_start_seconds: number; telemetry_end_seconds: number } | null;
@@ -125,9 +125,9 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
       </div>
       <div className="video-actions">
         <button type="button" onClick={() => status ? void start("sync") : setStatusAttempt(value => value + 1)}
-          disabled={busy || (!status && !requestError)}>{running === "sync" ? "Syncing…" : status ? "Sync video" : "Retry loading sync"}</button>
+          disabled={busy || (!status && !requestError)}>{running === "queued" ? "Alignment queued…" : running === "sync" ? "Syncing…" : status ? "Sync video" : "Retry loading sync"}</button>
         <button type="button" onClick={() => void start("export")} disabled={busy || !status?.sync}>
-          {running === "export" ? "Exporting…" : "Export trimmed MP4"}
+          {running === "queued" ? "Alignment queued…" : running === "export" ? "Exporting…" : "Export trimmed MP4"}
         </button>
         {status?.export && <a href={`${clip.url}/download`}>Download trimmed MP4</a>}
       </div>
@@ -136,6 +136,9 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
           {delay === 0 ? "No video delay" : `Video ${Math.abs(delay).toFixed(3)} s ${delay > 0 ? "behind" : "ahead"}`}
           {" · "}{status.sync.matched_edges} LED matches
         </small>}
+        {running === "queued" && <small>LED alignment queued…</small>}
+        {running === "sync" && <small>Aligning LED flashes…</small>}
+        {running === "export" && <small>Exporting synchronized clip…</small>}
         {(requestError || status?.error) && <small className="video-sync-error">{requestError || status?.error}</small>}
       </div>
     </div>

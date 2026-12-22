@@ -20,6 +20,41 @@ class VideoSyncTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No video overlaps"):
             video_sync.overlap(8, 6, 7)
 
+    def test_enqueue_starts_upload_alignment_and_queues_behind_active_job(self):
+        with TemporaryDirectory() as directory:
+            session = Path(directory).resolve()
+            first = session / "first.mp4"
+            second = session / "second.mp4"
+            first.write_bytes(b"first MP4")
+            second.write_bytes(b"second MP4")
+            jobs = video_sync.VideoJobs()
+            started, release = Event(), Event()
+
+            def calibrate(clip, _):
+                if clip == first:
+                    started.set()
+                    release.wait(2)
+                video_sync._save_sync(clip, {"video_delay_seconds": 1, "matched_edges": 4})
+
+            try:
+                with patch.object(video_sync, "_calibrate", side_effect=calibrate):
+                    jobs.enqueue(first, lambda: object(), "sync")
+                    self.assertTrue(started.wait(2))
+                    jobs.enqueue(second, lambda: object(), "sync")
+                    self.assertEqual("queued", jobs.status(second)["running"])
+                    release.set()
+
+                    deadline = monotonic() + 3
+                    while monotonic() < deadline:
+                        status = jobs.status(second)
+                        if status["sync"] is not None and status["running"] is None:
+                            self.assertEqual(1, status["sync"]["video_delay_seconds"])
+                            return
+                        sleep(.01)
+                    self.fail("Queued video alignment did not finish")
+            finally:
+                release.set()
+
     def test_sync_status_persists_and_exports_replace_only_on_success(self):
         with TemporaryDirectory() as directory:
             session = Path(directory).resolve()

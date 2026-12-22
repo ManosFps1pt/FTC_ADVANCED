@@ -345,7 +345,7 @@ function VideoUpload({ sessionId }: { sessionId: string }) {
         };
         request.send(body);
       });
-      setMessage("Upload complete. LED alignment will start automatically.");
+      setMessage("Upload complete. LED alignment queued automatically.");
       window.location.reload();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Video upload failed.");
