@@ -83,3 +83,11 @@ recording_viewer/frontend/vite.config.d.ts
 # Large local 3D model export
 3d model/MAJOR ROBOT ASSEMBLY.obj
 robot.glb
+
+# Generated media and Python script outputs
+*.wav
+*.mp3
+*.mp4
+manim/
+output/
+
