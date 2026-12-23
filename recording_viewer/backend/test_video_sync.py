@@ -89,6 +89,26 @@ class VideoSyncTests(unittest.TestCase):
             self.assertEqual(b"original MP4", clip.read_bytes())
             self.assertEqual(b"smaller playback MP4", video_sync._playback_path(clip).read_bytes())
 
+    def test_playback_copy_is_fast_start_720p30_and_keeps_source(self):
+        with TemporaryDirectory() as directory:
+            clip = Path(directory) / "field.mp4"
+            clip.write_bytes(b"original HEVC MP4")
+
+            def encode(command, timeout):
+                self.assertEqual(1800, timeout)
+                self.assertEqual("2", command[command.index("-threads") + 1])
+                self.assertEqual("ultrafast", command[command.index("-preset") + 1])
+                self.assertIn("scale=1280:720", command[command.index("-vf") + 1])
+                self.assertIn("fps=30", command[command.index("-vf") + 1])
+                self.assertIn("+faststart", command)
+                Path(command[-1]).write_bytes(b"optimized MP4")
+
+            with patch.object(video_sync, "_run_media_tool", side_effect=encode):
+                video_sync._make_playback_copy(clip)
+
+            self.assertEqual(b"original HEVC MP4", clip.read_bytes())
+            self.assertEqual(b"optimized MP4", video_sync._playback_path(clip).read_bytes())
+
     def test_playback_route_and_delete_keep_robot_telemetry(self):
         with TemporaryDirectory() as directory:
             session = Path(directory).resolve()

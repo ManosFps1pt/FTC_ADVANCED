@@ -198,10 +198,10 @@ def _make_playback_copy(clip: Path) -> None:
         temporary = Path(stream.name)
     try:
         _run_media_tool([
-            "ffmpeg", "-nostdin", "-v", "error", "-y", "-threads", "1", "-filter_threads", "1",
+            "ffmpeg", "-nostdin", "-v", "error", "-y", "-threads", "2", "-filter_threads", "1",
             "-i", str(clip), "-map", "0:v:0", "-map", "0:a:0?",
             "-vf", "scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30",
-            "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-level", "3.1",
+            "-c:v", "libx264", "-preset", "ultrafast", "-profile:v", "main", "-level", "3.1",
             "-b:v", "1600k", "-maxrate", "2200k", "-bufsize", "4400k", "-threads", "2",
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
             str(temporary),
