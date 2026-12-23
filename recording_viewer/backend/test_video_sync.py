@@ -55,6 +55,63 @@ class VideoSyncTests(unittest.TestCase):
             finally:
                 release.set()
 
+    def test_upload_jobs_align_then_build_a_separate_playback_copy(self):
+        with TemporaryDirectory() as directory:
+            session = Path(directory).resolve()
+            clip = session / "field.mp4"
+            clip.write_bytes(b"original MP4")
+            jobs = video_sync.VideoJobs()
+            operations = []
+
+            def calibrate(path, _):
+                operations.append("sync")
+                video_sync._save_sync(path, {"video_delay_seconds": 0.25, "matched_edges": 3})
+
+            def optimize(path):
+                operations.append("playback")
+                video_sync._playback_path(path).write_bytes(b"smaller playback MP4")
+
+            with patch.object(video_sync, "_calibrate", side_effect=calibrate), \
+                    patch.object(video_sync, "_make_playback_copy", side_effect=optimize):
+                jobs.enqueue_sequence(clip, lambda: object(), ("sync", "playback"))
+                deadline = monotonic() + 3
+                while monotonic() < deadline:
+                    status = jobs.status(clip)
+                    if status["running"] is None and status["playback_ready"]:
+                        break
+                    sleep(.01)
+                else:
+                    self.fail("Upload playback processing did not finish")
+
+            self.assertEqual(["sync", "playback"], operations)
+            self.assertEqual({"video_delay_seconds": 0.25, "matched_edges": 3}, jobs.status(clip)["sync"])
+            self.assertEqual([clip], video_sync.original_videos(session))
+            self.assertEqual(b"original MP4", clip.read_bytes())
+            self.assertEqual(b"smaller playback MP4", video_sync._playback_path(clip).read_bytes())
+
+    def test_playback_route_and_delete_keep_robot_telemetry(self):
+        with TemporaryDirectory() as directory:
+            session = Path(directory).resolve()
+            clip = session / "field.mp4"
+            clip.write_bytes(b"original MP4")
+            raw = session / "capture.ftclog"
+            raw.write_bytes(b"robot telemetry")
+            playback = video_sync._playback_path(clip)
+            playback.write_bytes(b"optimized MP4")
+            jobs = video_sync.VideoJobs()
+            app = FastAPI()
+            app.include_router(video_sync.video_job_routes(lambda _: session, lambda _: object(), jobs=jobs))
+
+            with TestClient(app) as api:
+                response = api.get("/session/video/0/playback")
+                self.assertEqual(200, response.status_code)
+                self.assertEqual(b"optimized MP4", response.content)
+                self.assertEqual(204, api.delete("/session/video/0").status_code)
+
+            self.assertFalse(clip.exists())
+            self.assertFalse(playback.exists())
+            self.assertEqual(b"robot telemetry", raw.read_bytes())
+
     def test_sync_status_persists_and_exports_replace_only_on_success(self):
         with TemporaryDirectory() as directory:
             session = Path(directory).resolve()

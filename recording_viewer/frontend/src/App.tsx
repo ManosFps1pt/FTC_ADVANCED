@@ -371,6 +371,7 @@ function RecordingApp() {
   const [selected, setSelected] = useState<string[]>([]);
   const [playing, setPlaying] = useState(false);
   const [playbackSeconds, setPlaybackSeconds] = useState(0);
+  const [videoClockActive, setVideoClockActive] = useState(false);
   const playhead = useRef(0);
   const [selectedVideoIndex, setSelectedVideoIndex] = useState(0);
   const [syncedVideo, setSyncedVideo] = useState<{ url: string; delay: number } | null>(null);
@@ -410,6 +411,7 @@ function RecordingApp() {
   const selectRecording = (id: string | null) => {
     setError(null);
     setPlaying(false);
+    setVideoClockActive(false);
     setTheater(false);
     setSyncedVideo(null);
     setSelectedVideoIndex(0);
@@ -440,7 +442,7 @@ function RecordingApp() {
     setPlaying(!playing);
   };
   useEffect(() => {
-    if (!playing || !recording) return;
+    if (!playing || !recording || videoClockActive) return;
     let previousFrame = performance.now();
     let animationFrame = 0;
     const advance = (now: number) => {
@@ -451,7 +453,14 @@ function RecordingApp() {
     };
     animationFrame = requestAnimationFrame(advance);
     return () => cancelAnimationFrame(animationFrame);
-  }, [playing, recording, duration]);
+  }, [playing, recording, duration, videoClockActive]);
+  const updateFromVideoClock = (seconds: number) => {
+    const position = Math.min(duration, Math.max(0, seconds));
+    if (Math.abs(position - playhead.current) < 0.008) return;
+    playhead.current = position;
+    setPlaybackSeconds(position);
+    if (position >= duration) setPlaying(false);
+  };
   const cursorNs = startNs + playbackSeconds * 1_000_000_000;
   const snapshot = recording?.snapshots[Math.max(0, snapshotBoundary(recording.snapshots, cursorNs, true) - 1)] ?? null;
   const traceWindow = useMemo(() => recording ? snapshotsAround(recording.snapshots, cursorNs) : [], [recording, cursorNs]);
@@ -540,9 +549,11 @@ function RecordingApp() {
         {tracePicker}{graphs}
       </aside>}
       {selectedVideo ? <ReplayVideo key={selectedVideo.url} clip={selectedVideo} playbackSeconds={playbackSeconds}
-        playing={playing} onSyncedClip={setSyncedVideo} onTogglePlayback={showTheater ? togglePlayback : undefined}>
+        playing={playing} onSyncedClip={setSyncedVideo} onPlaybackTime={updateFromVideoClock}
+        onVideoClockActive={setVideoClockActive} onTogglePlayback={showTheater ? togglePlayback : undefined}>
         {recording.videoClips.length > 1 && <label>Clip<select value={selectedVideoIndex} onChange={event => {
           setPlaying(false);
+          setVideoClockActive(false);
           setSelectedVideoIndex(Number(event.target.value));
         }}>{recording.videoClips.map(clip => <option value={clip.index} key={clip.index}>{clip.name}</option>)}</select></label>}
       </ReplayVideo> : <section className="replay-video panel">

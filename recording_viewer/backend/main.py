@@ -529,7 +529,7 @@ def create_library_app(
         except OSError as error:
             temporary.unlink(missing_ok=True)
             raise HTTPException(status_code=500, detail="Could not save the uploaded clip") from error
-        video_jobs.enqueue(destination, lambda: get_recording(session_id), "sync")
+        video_jobs.enqueue_sequence(destination, lambda: get_recording(session_id), ("sync", "playback"))
         return {"name": destination.relative_to(session).as_posix()}
 
     app.include_router(video_job_routes(get_recording_path, get_recording, jobs=video_jobs),

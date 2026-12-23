@@ -1,9 +1,11 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-type Operation = "sync" | "export";
+type Operation = "sync" | "export" | "playback";
 type VideoStatus = {
   running: Operation | "queued" | null;
   error: string | null;
+  playback_error: string | null;
+  playback_ready: boolean;
   sync: { video_delay_seconds: number; matched_edges: number } | null;
   export: { telemetry_start_seconds: number; telemetry_end_seconds: number } | null;
 };
@@ -21,12 +23,15 @@ async function videoRequest(url: string, operation?: Operation): Promise<VideoSt
   return response.json();
 }
 
-export function ReplayVideo({ clip, children, playbackSeconds, playing, onSyncedClip, onTogglePlayback, onDelete }: {
+export function ReplayVideo({ clip, children, playbackSeconds, playing, onSyncedClip, onPlaybackTime,
+  onVideoClockActive, onTogglePlayback, onDelete }: {
   clip: { name: string; url: string };
   children?: ReactNode;
   playbackSeconds: number;
   playing: boolean;
   onSyncedClip: (clip: { url: string; delay: number } | null) => void;
+  onPlaybackTime: (seconds: number) => void;
+  onVideoClockActive: (active: boolean) => void;
   onTogglePlayback?: () => void;
   onDelete?: () => void;
 }) {
@@ -38,14 +43,26 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
   const [requestError, setRequestError] = useState<string | null>(null);
   const [statusAttempt, setStatusAttempt] = useState(0);
   const autoSyncStarted = useRef(false);
+  const autoPlaybackStarted = useRef(false);
+  const onPlaybackTimeRef = useRef(onPlaybackTime);
+  const lastDelay = useRef<number | null>(null);
+  const lastSource = useRef<string | null>(null);
+  useEffect(() => { onPlaybackTimeRef.current = onPlaybackTime; }, [onPlaybackTime]);
   const running = status?.running;
-  const needsStatus = status === null || Boolean(running);
+  const needsStatus = status === null || Boolean(running) || (!status?.playback_ready && !status?.error);
   const savedDelay = status?.sync?.video_delay_seconds ?? null;
 
   useEffect(() => {
     if (!status || status.sync || status.running || status.error || autoSyncStarted.current) return;
     autoSyncStarted.current = true;
     void start("sync");
+  }, [status]);
+
+  useEffect(() => {
+    if (!status || status.playback_ready || status.running || (!status.sync && !status.error)
+      || autoPlaybackStarted.current) return;
+    autoPlaybackStarted.current = true;
+    void start("playback");
   }, [status]);
 
   useEffect(() => {
@@ -61,7 +78,7 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
         if (!mounted) return;
         setStatus(next);
         setRequestError(null);
-        if (next.running) timer = window.setTimeout(check, 2000);
+        if (next.running || (!next.playback_ready && !next.error)) timer = window.setTimeout(check, 2000);
       } catch (error) {
         if (!mounted) return;
         setRequestError(String((error as Error).message));
@@ -76,17 +93,59 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
   const videoTime = playbackSeconds + delay;
   const loading = duration === null || (status === null && requestError === null);
   const visible = !mediaError && !loading && videoTime >= 0 && videoTime < duration;
+  const source = status?.playback_ready ? `${clip.url}/playback` : clip.url;
+  useEffect(() => { setMediaError(false); }, [source]);
   useLayoutEffect(() => {
     const video = videoRef.current;
     if (!video) return;
     if (!visible) {
       video.pause();
+      onVideoClockActive(false);
       return;
     }
-    if (Math.abs(video.currentTime - videoTime) > (playing ? 0.12 : 0.001)) video.currentTime = videoTime;
+    const delayChanged = lastDelay.current !== null && lastDelay.current !== delay;
+    const sourceChanged = lastSource.current !== source;
+    lastDelay.current = delay;
+    lastSource.current = source;
+    if (delayChanged || sourceChanged || Math.abs(video.currentTime - videoTime) > (playing ? 0.75 : 0.025)) {
+      video.currentTime = videoTime;
+    }
     if (playing && video.paused) void video.play().catch(() => undefined);
     if (!playing && !video.paused) video.pause();
-  }, [playing, videoTime, visible]);
+    if (!playing) onVideoClockActive(false);
+  }, [delay, onVideoClockActive, playing, source, videoTime, visible]);
+
+  useEffect(() => {
+    const video = videoRef.current as (HTMLVideoElement & {
+      requestVideoFrameCallback?: (callback: (now: number, metadata: { mediaTime: number }) => void) => number;
+      cancelVideoFrameCallback?: (handle: number) => void;
+    }) | null;
+    if (!video || !visible || !playing) return;
+    let active = true;
+    let callbackId = 0;
+    let lastReport = -Infinity;
+    const frame = (now: number, metadata: { mediaTime: number }) => {
+      if (!active) return;
+      if (now - lastReport >= 33) {
+        lastReport = now;
+        onPlaybackTimeRef.current(metadata.mediaTime - delay);
+      }
+      callbackId = video.requestVideoFrameCallback!(frame);
+    };
+    if (video.requestVideoFrameCallback) {
+      callbackId = video.requestVideoFrameCallback(frame);
+      return () => {
+        active = false;
+        video.cancelVideoFrameCallback?.(callbackId);
+      };
+    }
+    const update = () => onPlaybackTimeRef.current(video.currentTime - delay);
+    video.addEventListener("timeupdate", update);
+    return () => {
+      active = false;
+      video.removeEventListener("timeupdate", update);
+    };
+  }, [delay, playing, visible]);
 
   async function start(operation: Operation) {
     setPending(true);
@@ -129,6 +188,9 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
         <button type="button" onClick={() => void start("export")} disabled={busy || !status?.sync}>
           {running === "queued" ? "Alignment queued…" : running === "export" ? "Exporting…" : "Export trimmed MP4"}
         </button>
+        {!status?.playback_ready && <button type="button" onClick={() => void start("playback")} disabled={busy || (!status && !requestError)}>
+          {running === "playback" ? "Preparing smooth playback…" : status?.playback_error ? "Retry playback optimization" : "Optimize playback"}
+        </button>}
         {status?.export && <a href={`${clip.url}/download`}>Download trimmed MP4</a>}
       </div>
       <div className="video-sync-status" aria-live="polite">
@@ -139,11 +201,14 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
         {running === "queued" && <small>LED alignment queued…</small>}
         {running === "sync" && <small>Aligning LED flashes…</small>}
         {running === "export" && <small>Exporting synchronized clip…</small>}
+        {running === "playback" && <small>Preparing a smaller 720p playback copy. The uploaded original stays intact.</small>}
+        {status?.playback_ready && <small>Optimized 720p playback ready</small>}
         {(requestError || status?.error) && <small className="video-sync-error">{requestError || status?.error}</small>}
       </div>
     </div>
     <div className="video-stage" onClick={onTogglePlayback}>
-      <video ref={videoRef} src={clip.url} muted playsInline preload="metadata" hidden={!visible}
+      <video key={source} ref={videoRef} src={source} muted playsInline preload={status?.playback_ready ? "auto" : "metadata"} hidden={!visible}
+        onPlay={() => onVideoClockActive(true)} onPause={() => onVideoClockActive(false)}
         onLoadedMetadata={event => {
           const length = event.currentTarget.duration;
           setDuration(Number.isFinite(length) ? length : null);

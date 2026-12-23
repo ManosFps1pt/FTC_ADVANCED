@@ -54,7 +54,8 @@ def main():
         check=("from recording_viewer.backend.estimate_video_delay import read_video; "
                "from recording_viewer.backend.main import create_library_app; from pathlib import Path; "
                "paths=create_library_app(Path('/srv/ftc-recordings')).openapi()['paths']; "
-               "assert {'/api/debug/results', '/api/recordings/{session_id}/video/{index}/status'} <= paths.keys(); "
+               "assert {'/api/debug/results', '/api/recordings/{session_id}/video/{index}/status', "
+               "'/api/recordings/{session_id}/video/{index}/playback'} <= paths.keys(); "
                "print('Staged backend imports and routes passed')")
         command(f"cd {shlex.quote(stage)} && {ROOT}/.venv/bin/python -B -c {shlex.quote(check)}")
         publish="""import json,os,shutil,sys
