@@ -122,10 +122,15 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
     }) | null;
     if (!video || !visible || !playing) return;
     let active = true;
+    let clockStarted = false;
     let callbackId = 0;
     let lastReport = -Infinity;
     const frame = (now: number, metadata: { mediaTime: number }) => {
       if (!active) return;
+      if (!clockStarted) {
+        clockStarted = true;
+        onVideoClockActive(true);
+      }
       if (now - lastReport >= 33) {
         lastReport = now;
         onPlaybackTimeRef.current(metadata.mediaTime - delay);
@@ -139,13 +144,16 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
         video.cancelVideoFrameCallback?.(callbackId);
       };
     }
-    const update = () => onPlaybackTimeRef.current(video.currentTime - delay);
+    const update = () => {
+      onVideoClockActive(true);
+      onPlaybackTimeRef.current(video.currentTime - delay);
+    };
     video.addEventListener("timeupdate", update);
     return () => {
       active = false;
       video.removeEventListener("timeupdate", update);
     };
-  }, [delay, playing, visible]);
+  }, [delay, onVideoClockActive, playing, visible]);
 
   async function start(operation: Operation) {
     setPending(true);
@@ -208,7 +216,7 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
     </div>
     <div className="video-stage" onClick={onTogglePlayback}>
       <video key={source} ref={videoRef} src={source} muted playsInline preload={status?.playback_ready ? "auto" : "metadata"} hidden={!visible}
-        onPlay={() => onVideoClockActive(true)} onPause={() => onVideoClockActive(false)}
+        onPause={() => onVideoClockActive(false)} onWaiting={() => onVideoClockActive(false)} onStalled={() => onVideoClockActive(false)}
         onLoadedMetadata={event => {
           const length = event.currentTarget.duration;
           setDuration(Number.isFinite(length) ? length : null);
