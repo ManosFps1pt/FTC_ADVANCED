@@ -23,11 +23,12 @@ async function videoRequest(url: string, operation?: Operation): Promise<VideoSt
   return response.json();
 }
 
-export function ReplayVideo({ clip, children, playbackSeconds, playing, onSyncedClip, onPlaybackTime,
+export function ReplayVideo({ clip, children, playbackSeconds, seekVersion, playing, onSyncedClip, onPlaybackTime,
   onVideoClockActive, onTogglePlayback, onDelete }: {
   clip: { name: string; url: string };
   children?: ReactNode;
   playbackSeconds: number;
+  seekVersion: number;
   playing: boolean;
   onSyncedClip: (clip: { url: string; delay: number } | null) => void;
   onPlaybackTime: (seconds: number) => void;
@@ -47,6 +48,7 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
   const onPlaybackTimeRef = useRef(onPlaybackTime);
   const lastDelay = useRef<number | null>(null);
   const lastSource = useRef<string | null>(null);
+  const lastSeekVersion = useRef<number | null>(null);
   useEffect(() => { onPlaybackTimeRef.current = onPlaybackTime; }, [onPlaybackTime]);
   const running = status?.running;
   const needsStatus = status === null || Boolean(running) || (!status?.playback_ready && !status?.error);
@@ -105,15 +107,17 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
     }
     const delayChanged = lastDelay.current !== null && lastDelay.current !== delay;
     const sourceChanged = lastSource.current !== source;
+    const seekChanged = lastSeekVersion.current !== seekVersion;
     lastDelay.current = delay;
     lastSource.current = source;
-    if (delayChanged || sourceChanged || Math.abs(video.currentTime - videoTime) > (playing ? 0.75 : 0.025)) {
+    lastSeekVersion.current = seekVersion;
+    if (delayChanged || sourceChanged || seekChanged || (!playing && Math.abs(video.currentTime - videoTime) > 0.025)) {
       video.currentTime = videoTime;
     }
-    if (playing && video.paused) void video.play().catch(() => undefined);
+    if (playing && video.paused) void video.play().catch(() => onVideoClockActive(false));
     if (!playing && !video.paused) video.pause();
     if (!playing) onVideoClockActive(false);
-  }, [delay, onVideoClockActive, playing, source, videoTime, visible]);
+  }, [delay, onVideoClockActive, playing, seekVersion, source, videoTime, visible]);
 
   useEffect(() => {
     const video = videoRef.current as (HTMLVideoElement & {
@@ -122,15 +126,12 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
     }) | null;
     if (!video || !visible || !playing) return;
     let active = true;
-    let clockStarted = false;
     let callbackId = 0;
+    let animationFrame = 0;
     let lastReport = -Infinity;
+    onVideoClockActive(true);
     const frame = (now: number, metadata: { mediaTime: number }) => {
       if (!active) return;
-      if (!clockStarted) {
-        clockStarted = true;
-        onVideoClockActive(true);
-      }
       if (now - lastReport >= 33) {
         lastReport = now;
         onPlaybackTimeRef.current(metadata.mediaTime - delay);
@@ -144,16 +145,20 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
         video.cancelVideoFrameCallback?.(callbackId);
       };
     }
-    const update = () => {
-      onVideoClockActive(true);
-      onPlaybackTimeRef.current(video.currentTime - delay);
+    const update = (now: number) => {
+      if (!active) return;
+      if (now - lastReport >= 33) {
+        lastReport = now;
+        onPlaybackTimeRef.current(video.currentTime - delay);
+      }
+      animationFrame = window.requestAnimationFrame(update);
     };
-    video.addEventListener("timeupdate", update);
+    animationFrame = window.requestAnimationFrame(update);
     return () => {
       active = false;
-      video.removeEventListener("timeupdate", update);
+      window.cancelAnimationFrame(animationFrame);
     };
-  }, [delay, onVideoClockActive, playing, visible]);
+  }, [delay, onVideoClockActive, playing, source, visible]);
 
   async function start(operation: Operation) {
     setPending(true);
@@ -216,7 +221,7 @@ export function ReplayVideo({ clip, children, playbackSeconds, playing, onSynced
     </div>
     <div className="video-stage" onClick={onTogglePlayback}>
       <video key={source} ref={videoRef} src={source} muted playsInline preload={status?.playback_ready ? "auto" : "metadata"} hidden={!visible}
-        onPause={() => onVideoClockActive(false)} onWaiting={() => onVideoClockActive(false)} onStalled={() => onVideoClockActive(false)}
+        onPause={() => onVideoClockActive(false)}
         onLoadedMetadata={event => {
           const length = event.currentTarget.duration;
           setDuration(Number.isFinite(length) ? length : null);

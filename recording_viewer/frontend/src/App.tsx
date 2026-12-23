@@ -371,6 +371,7 @@ function RecordingApp() {
   const [selected, setSelected] = useState<string[]>([]);
   const [playing, setPlaying] = useState(false);
   const [playbackSeconds, setPlaybackSeconds] = useState(0);
+  const [playbackSeekVersion, setPlaybackSeekVersion] = useState(0);
   const [videoClockActive, setVideoClockActive] = useState(false);
   const playhead = useRef(0);
   const [selectedVideoIndex, setSelectedVideoIndex] = useState(0);
@@ -432,6 +433,7 @@ function RecordingApp() {
   const seek = (seconds: number) => {
     playhead.current = Math.min(duration, Math.max(0, seconds));
     setPlaybackSeconds(playhead.current);
+    setPlaybackSeekVersion(version => version + 1);
   };
   const jumpToMarker = (seconds: number) => {
     setPlaying(false);
@@ -549,6 +551,7 @@ function RecordingApp() {
         {tracePicker}{graphs}
       </aside>}
       {selectedVideo ? <ReplayVideo key={selectedVideo.url} clip={selectedVideo} playbackSeconds={playbackSeconds}
+        seekVersion={playbackSeekVersion}
         playing={playing} onSyncedClip={setSyncedVideo} onPlaybackTime={updateFromVideoClock}
         onVideoClockActive={setVideoClockActive} onTogglePlayback={showTheater ? togglePlayback : undefined}>
         {recording.videoClips.length > 1 && <label>Clip<select value={selectedVideoIndex} onChange={event => {
