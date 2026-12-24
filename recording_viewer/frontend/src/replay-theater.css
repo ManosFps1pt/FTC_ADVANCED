@@ -68,17 +68,18 @@ main.replay-theater {
 .theater-header h1 { overflow: hidden; font-size: clamp(.88rem, 2vw, 1.35rem); text-overflow: ellipsis; white-space: nowrap; }
 .theater-header-actions, .theater-control-row { display: flex; align-items: center; gap: .4rem; }
 .theater-header-actions { flex-shrink: 0; }
-.theater-header button, .theater-settings summary, .theater-controls button {
+.theater-header button, .theater-settings summary, .theater-controls button, .theater-quality {
   padding: .5rem .72rem;
   border: 1px solid #ffffff38;
   border-radius: .45rem;
+  color: #eff8ff;
   background: rgb(19 32 47 / .88);
   font-size: .75rem;
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
 }
-.theater-header button:hover, .theater-settings summary:hover, .theater-controls button:hover { background: #284f73; }
+.theater-header button:hover, .theater-settings summary:hover, .theater-controls button:hover, .theater-quality:hover { background: #284f73; }
 .theater-settings { position: relative; }
 .theater-settings summary { list-style: none; }
 .theater-settings summary::-webkit-details-marker { display: none; }
@@ -116,9 +117,12 @@ main.replay-theater {
 .theater-settings[open] .theater-settings-panel { z-index: 1; }
 
 .theater-overlays {
+  position: relative;
+  z-index: 1;
   display: flex;
   justify-content: space-between;
   gap: .55rem;
+  min-height: 0;
   margin: 3.9rem clamp(.7rem, 2vw, 1.5rem) .45rem;
   pointer-events: none;
 }

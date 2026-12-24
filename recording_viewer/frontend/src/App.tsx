@@ -2,7 +2,7 @@ import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react"
 import { DebuggerLibrary } from "./DebuggerLibrary";
 import { TheaterControls, TheaterHeader, useReplayOverlays, type Overlay } from "./ReplayTheater";
 import { MarkerList, MarkerRail, ReplayScrubber, useReplayMarkers } from "./ReplayMarkers";
-import { ReplayVideo } from "./ReplayVideo";
+import { ReplayVideo, type VideoQualityState } from "./ReplayVideo";
 import type { ReplayExportFrame } from "./theater-renderer";
 import { RecordingDetailsSummary, type RecordingMetadata } from "../../../web_driver_station/frontend/src/RecordingDetails";
 
@@ -376,6 +376,7 @@ function RecordingApp() {
   const playhead = useRef(0);
   const [selectedVideoIndex, setSelectedVideoIndex] = useState(0);
   const [syncedVideo, setSyncedVideo] = useState<{ url: string; delay: number } | null>(null);
+  const [videoQuality, setVideoQuality] = useState<VideoQualityState | null>(null);
   const [theater, setTheater] = useState(false);
   const { overlays, toggleOverlay } = useReplayOverlays();
   const markers = useReplayMarkers(selectedRecordingId);
@@ -553,7 +554,8 @@ function RecordingApp() {
       {selectedVideo ? <ReplayVideo key={selectedVideo.url} clip={selectedVideo} playbackSeconds={playbackSeconds}
         seekVersion={playbackSeekVersion}
         playing={playing} onSyncedClip={setSyncedVideo} onPlaybackTime={updateFromVideoClock}
-        onVideoClockActive={setVideoClockActive} onTogglePlayback={showTheater ? togglePlayback : undefined}>
+        onVideoClockActive={setVideoClockActive} onQualityChange={setVideoQuality}
+        onTogglePlayback={showTheater ? togglePlayback : undefined}>
         {recording.videoClips.length > 1 && <label>Clip<select value={selectedVideoIndex} onChange={event => {
           setPlaying(false);
           setVideoClockActive(false);
@@ -566,6 +568,7 @@ function RecordingApp() {
       {selectedVideo && !showTheater && <VideoUpload sessionId={selectedRecordingId} />}
       {showTheater && syncedVideo ? <>
         <TheaterHeader title={title} overlays={overlays} toggleOverlay={toggleOverlay} tracePicker={tracePicker}
+          videoQuality={videoQuality}
           exportOptions={{ ...syncedVideo, duration, title, frameAt: seconds => exportFrameAt(recording, overlays, {
             lights: rgbLights, motors: motorDevices, graphs: traces, localization: localizationSignal,
           }, startNs, duration, seconds) }}

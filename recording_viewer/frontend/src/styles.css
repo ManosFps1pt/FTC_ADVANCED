@@ -36,6 +36,8 @@ main:not(.library) { width: calc(100% - 1.5rem); max-width: none; }
 .video-sync-status small { color: #a9c7e3; }
 .video-sync-status .video-sync-error { color: #ffb5ad; }
 .replay-video .video-stage video[hidden] { display: none; }
+.replay-video .video-stage { position: relative; }
+.video-buffering { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: .35rem .7rem; border: 1px solid #487399; border-radius: 999px; color: #e6edf7; background: rgb(8 17 31 / .82); font: .72rem ui-monospace, monospace; pointer-events: none; }
 .replay-video .video-stage .black-frame { width: 100%; aspect-ratio: auto; }
 .video-upload { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; margin-top: .65rem; }
 .video-upload label { display: inline-flex; align-items: center; border: 1px solid #3c78a7; border-radius: 7px; padding: .5rem .75rem; background: #123553; color: #e6edf7; cursor: pointer; font-size: .75rem; font-weight: 700; }

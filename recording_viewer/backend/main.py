@@ -502,7 +502,8 @@ def create_library_app(
         if not _log_paths(directory):
             raise HTTPException(status_code=404, detail=f"No .ftclog files found in {directory}")
         path = original_video_at(session, index)
-        return FileResponse(path, media_type="video/mp4", filename=path.name)
+        return FileResponse(path, media_type="video/mp4",
+                            headers={"Cache-Control": "private, max-age=3600"})
 
     @app.post("/api/recordings/{session_id}/video", status_code=201)
     def upload_library_recording_video(session_id: str, clip: UploadFile = File(...)) -> dict[str, str]:
@@ -529,7 +530,7 @@ def create_library_app(
         except OSError as error:
             temporary.unlink(missing_ok=True)
             raise HTTPException(status_code=500, detail="Could not save the uploaded clip") from error
-        video_jobs.enqueue_sequence(destination, lambda: get_recording(session_id), ("sync", "playback"))
+        video_jobs.enqueue_sequence(destination, lambda: get_recording(session_id), ("sync", "hls"))
         return {"name": destination.relative_to(session).as_posix()}
 
     app.include_router(video_job_routes(get_recording_path, get_recording, jobs=video_jobs),

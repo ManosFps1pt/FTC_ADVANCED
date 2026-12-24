@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { TheaterExportOptions } from "./theater-export";
+import { ORIGINAL_QUALITY, type VideoQualityState } from "./ReplayVideo";
 
 const OVERLAYS = { lights: "RGB lights", motors: "Motor telemetry", gamepads: "Gamepads", graphs: "Graphs", map: "Position map" };
 export type Overlay = keyof typeof OVERLAYS;
@@ -29,17 +30,26 @@ export function useReplayOverlays() {
   return { overlays, toggleOverlay };
 }
 
-export function TheaterHeader({ title, overlays, toggleOverlay, tracePicker, onLeave, exportOptions }: {
+export function TheaterHeader({ title, overlays, toggleOverlay, tracePicker, onLeave, exportOptions, videoQuality }: {
   title: string;
   overlays: OverlaySettings;
   toggleOverlay: (key: Overlay) => void;
   tracePicker: ReactNode;
   onLeave: () => void;
   exportOptions: TheaterExportOptions;
+  videoQuality?: VideoQualityState | null;
 }) {
+  const activeLabel = videoQuality?.levels.find(item => item.index === videoQuality.active)?.label;
   return <header className="theater-header">
     <h1>{title}</h1>
     <div className="theater-header-actions">
+      {videoQuality && (videoQuality.levels.length > 0 || videoQuality.hlsReady) && <select className="theater-quality"
+        aria-label="Stream quality" value={videoQuality.selected}
+        onChange={event => videoQuality.setSelected(Number(event.target.value))}>
+        <option value={-1}>{videoQuality.selected !== ORIGINAL_QUALITY && activeLabel ? `Auto (${activeLabel})` : "Auto"}</option>
+        {videoQuality.levels.map(level => <option key={level.index} value={level.index}>{level.label}</option>)}
+        <option value={ORIGINAL_QUALITY}>Original</option>
+      </select>}
       <TheaterExport options={exportOptions} />
       <details className="theater-settings">
         <summary>Overlays</summary>
