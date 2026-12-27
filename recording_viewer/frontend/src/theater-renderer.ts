@@ -165,7 +165,10 @@ function drawGamepads(ctx: Context, gamepads: ReplayExportFrame["gamepads"]) {
       `RT ${Number(values.rightTrigger ?? 0).toFixed(2)}`, "RB"];
     triggers.forEach((value, i) => {
       const x1 = x + 8 + 43 * i;
-      const active = (i === 0 && values.leftBumper) || (i === 3 && values.rightBumper);
+      const active = (i === 0 && values.leftBumper)
+        || (i === 1 && Number(values.leftTrigger ?? 0) > 0.05)
+        || (i === 2 && Number(values.rightTrigger ?? 0) > 0.05)
+        || (i === 3 && values.rightBumper);
       ctx.fillStyle = active ? "#85d5ff" : "#203b54";
       ctx.fillRect(x1, y + 63, 39, 13);
       label(ctx, value, x1 + 19.5, y + 70, { size: 9, align: "center", color: active ? "#061522" : MUTED, mono: true });

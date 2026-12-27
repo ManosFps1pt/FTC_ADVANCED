@@ -170,7 +170,7 @@ main.replay-theater {
 }
 .theater-right-bottom > * { min-width: 0; pointer-events: auto; }
 .theater-right-bottom:empty { display: none; }
-.theater-gamepads { display: grid; gap: .3rem; }
+.theater-gamepads { display: grid; gap: .3rem; width: 100%; max-width: 12.5rem; justify-self: end; }
 .theater-gamepads .controller { padding: .36rem .42rem; }
 .theater-gamepads .controller small { font-size: .52rem; }
 .theater-gamepads .controller-body { margin-top: .26rem; gap: .18rem; }
