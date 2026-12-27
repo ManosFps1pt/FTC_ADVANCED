@@ -29,7 +29,7 @@ def _path(run: str, suffix: str) -> str:
 
 def register_replay_tools(
     mcp: FastMCP, api_factory: Callable[..., DriverStationApi] = DriverStationApi,
-    *, include_specialized: bool = True,
+    *, include_specialized: bool = True, oauth_scopes: object = None,
 ) -> None:
     def specialized_tool(function):
         return mcp.tool(annotations=READ_ONLY)(function) if include_specialized else function
@@ -145,6 +145,30 @@ def register_replay_tools(
             params["driver"] = driver
         query = urlencode(params)
         result = await api_factory(timeout_s=30).get(_path(run, f"driver-input?{query}"))
+        assert isinstance(result, dict)
+        return result
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_pedro_follower_logs(
+        run: str = "latest",
+        start_s: Seconds | None = None,
+        end_s: Seconds | None = None,
+        limit: Annotated[int, Field(ge=1, le=500)] = 100,
+        offset: Offset = 0,
+        changes_only: bool = True,
+    ) -> dict:
+        """Inspect recorded PedroPathing Follower debug logs (followState, localizer, drivetrain, algorithm, mode, busy).
+
+        Set changes_only=True (default) to return only frames where mode, busy, or followState changed,
+        or changes_only=False for every recorded frame in the time window.
+        """
+        params: dict = {"limit": limit, "offset": offset, "changes_only": str(changes_only).lower()}
+        if start_s is not None:
+            params["start"] = start_s
+        if end_s is not None:
+            params["end"] = end_s
+        query = urlencode(params)
+        result = await api_factory(timeout_s=30).get(_path(run, f"pedro-follower?{query}"))
         assert isinstance(result, dict)
         return result
 

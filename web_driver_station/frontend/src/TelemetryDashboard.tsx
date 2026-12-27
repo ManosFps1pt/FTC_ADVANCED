@@ -311,6 +311,7 @@ export function TelemetryDashboard({ topbar, opModeControl }: { topbar: ReactNod
       <aside className="tcp-command-panel panel"><strong>Robot controls</strong><p>Use the debugger to select a robot, acquire control, and arm a tool locally.</p><a href="#/debugger">Open debugger</a></aside>
       <section className="telemetry-workbench">
       <section className="motor-monitor-section panel">{motorDevices.length ? <><div className="motor-monitor-grid">{motorDevices.map((device) => <MotorMonitor key={device.id} device={device} signals={telemetry.catalog?.signals ?? []} snapshot={latestSnapshot} />)}</div><div className="motor-monitor-aux"><RgbLightPanel lights={rgbLights} snapshot={latestSnapshot} /><FieldMap signal={poseSignal} snapshot={latestSnapshot} /></div></> : <p className="empty-state">No motor capabilities advertised. Available signals are shown below.</p>}</section>
+      <PedroFollowerPanel snapshot={latestSnapshot} />
       <section className="panel"><h2>Signals</h2><dl>{telemetry.catalog?.signals.map(signal=><div key={signal.id}><dt>{signal.label} · {signal.role??"unspecified"}</dt><dd>{formatValue(latestSnapshot?.values[signal.id],signal.unit)}</dd></div>)}</dl></section>
       <div className="telemetry-debug-layout">
         <section className={`telemetry-editor ${tracePickerOpen ? "trace-picker-open" : ""}`}>{tracePickerOpen && <aside className="trace-picker panel"><div><strong>Traces</strong><button className="trace-picker-toggle" type="button" onClick={() => setTracePickerOpen(false)}>Done</button></div><div className="trace-picker-list">{numericSignals.map((signal) => <label key={signal.id}><input type="checkbox" checked={selectedSignals.includes(signal.id)} onChange={() => toggleSignal(signal.id)} /><span title={signal.label}>{signal.label}</span></label>)}</div></aside>}<section className="trace-workspace"><div className="trace-toolbar"><button className="trace-picker-toggle" type="button" onClick={() => setTracePickerOpen((open) => !open)}>{tracePickerOpen ? "Close traces" : "Edit traces"}</button></div><section className="trace-stack">{traces.length ? traces.map((signal, index) => <LiveTrace key={signal.id} signal={signal} snapshots={liveSnapshots} windowStartNs={liveWindowStartNs} color={TRACE_COLORS[index]} />) : <p className="empty-state">Choose a numeric trace.</p>}</section></section></section>
@@ -319,4 +320,48 @@ export function TelemetryDashboard({ topbar, opModeControl }: { topbar: ReactNod
     </section>
     </div>
   </main>;
+}
+
+function formatPedroJson(raw: unknown): string {
+  if (typeof raw !== "string" || !raw.trim()) return "—";
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return raw;
+  }
+}
+
+function PedroFollowerPanel({ snapshot }: { snapshot: TelemetrySnapshot | null }) {
+  const vals = snapshot?.values ?? {};
+  const hasPedro =
+    "pedro.follower.mode" in vals ||
+    "pedro.follower.summary" in vals ||
+    "pedro.follower.followState" in vals;
+  if (!hasPedro) return null;
+
+  const mode = typeof vals["pedro.follower.mode"] === "string" ? vals["pedro.follower.mode"] : "UNKNOWN";
+  const busy = typeof vals["pedro.follower.busy"] === "boolean" ? (vals["pedro.follower.busy"] ? "BUSY" : "IDLE") : "—";
+  const summary = typeof vals["pedro.follower.summary"] === "string" ? vals["pedro.follower.summary"] : "";
+
+  return (
+    <section className="panel">
+      <h2>PedroPathing Follower · {mode} ({busy})</h2>
+      {summary && <pre style={{ whiteSpace: "pre-wrap", fontSize: "0.82rem", marginBottom: "0.5rem" }}>{summary}</pre>}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.5rem" }}>
+        {[
+          ["Follow State", vals["pedro.follower.followState"]],
+          ["Localizer", vals["pedro.follower.localizer"]],
+          ["Drivetrain", vals["pedro.follower.drivetrain"]],
+          ["Algorithm", vals["pedro.follower.algorithm"]],
+        ].map(([label, raw]) => (
+          <div key={String(label)}>
+            <strong>{label}</strong>
+            <pre style={{ whiteSpace: "pre-wrap", fontSize: "0.78rem", maxHeight: "180px", overflow: "auto" }}>
+              {formatPedroJson(raw)}
+            </pre>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 }

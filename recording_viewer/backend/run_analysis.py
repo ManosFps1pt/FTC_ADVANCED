@@ -137,3 +137,94 @@ def event_page(report: dict, session_id: str, kind: str, offset: int, limit: int
             for row in rows[offset:offset + limit]
         ],
     }
+
+
+_PEDRO_SIGNALS = {
+    "pedro.follower.summary": "summary",
+    "pedro.follower.followState": "follow_state",
+    "pedro.follower.localizer": "localizer",
+    "pedro.follower.drivetrain": "drivetrain",
+    "pedro.follower.algorithm": "algorithm",
+    "pedro.follower.mode": "mode",
+    "pedro.follower.busy": "busy",
+}
+_PEDRO_JSON_FIELDS = {"follow_state", "localizer", "drivetrain", "algorithm"}
+
+
+def _parse_json_or_raw(text: str) -> Any:
+    import json
+    try:
+        return json.loads(text)
+    except (ValueError, TypeError):
+        return text
+
+
+def pedro_follower_logs(
+    directory: Path,
+    *,
+    start: float | None = None,
+    end: float | None = None,
+    limit: int = 100,
+    offset: int = 0,
+    changes_only: bool = False,
+) -> dict:
+    from web_driver_station.backend.ftclog import iter_records
+    from web_driver_station.backend.protocol import robot_data_pb2 as pb
+
+    streams = sorted(directory.glob("*.ftclog"))
+    if not streams:
+        return {"available": False, "total": 0, "next_offset": None, "entries": []}
+
+    channel_map: dict[int, str] = {}
+    origin_ns: int | None = None
+    entries: list[dict] = []
+    last_state_key: tuple | None = None
+
+    for stream in streams:
+        for record in iter_records(stream):
+            env = pb.Envelope()
+            env.ParseFromString(record.payload)
+            body = env.WhichOneof("body")
+            if body == "schema":
+                for ch in env.schema.channels:
+                    if ch.key in _PEDRO_SIGNALS:
+                        channel_map[ch.channel_id] = _PEDRO_SIGNALS[ch.key]
+            elif body == "sample_batch":
+                for snap in env.sample_batch.snapshots:
+                    ts_ns = snap.robot_time_ns if snap.HasField("robot_time_ns") else env.robot_elapsed_ns
+                    if origin_ns is None and ts_ns:
+                        origin_ns = ts_ns
+                    t_s = round((ts_ns - origin_ns) / 1e9, 4) if (origin_ns is not None and ts_ns) else 0.0
+                    if start is not None and t_s < start:
+                        continue
+                    if end is not None and t_s > end:
+                        continue
+                    row: dict = {"t_s": t_s, "seq": int(snap.sample_sequence)}
+                    found = False
+                    for val in snap.values:
+                        field = channel_map.get(val.channel_id)
+                        if not field:
+                            continue
+                        found = True
+                        vname = val.WhichOneof("value")
+                        if vname == "string_value":
+                            row[field] = _parse_json_or_raw(val.string_value) if field in _PEDRO_JSON_FIELDS else val.string_value
+                        elif vname == "boolean_value":
+                            row[field] = bool(val.boolean_value)
+                    if not found:
+                        continue
+                    if changes_only:
+                        state_key = (row.get("mode"), row.get("busy"), str(row.get("follow_state")))
+                        if state_key == last_state_key:
+                            continue
+                        last_state_key = state_key
+                    entries.append(row)
+
+    total = len(entries)
+    sliced = entries[offset:offset + limit]
+    return {
+        "available": bool(channel_map),
+        "total": total,
+        "next_offset": offset + limit if offset + limit < total else None,
+        "entries": sliced,
+    }

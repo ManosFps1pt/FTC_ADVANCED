@@ -131,6 +131,37 @@ async def get_latest_telemetry_snapshot() -> dict[str, Any]:
     }
 
 
+@mcp.tool(title="Live PedroPathing follower debug", annotations=READ_ONLY)
+async def get_live_pedro_follower_debug() -> dict[str, Any]:
+    """Return the latest live PedroPathing Follower debug state (mode, busy, followState, localizer, drivetrain, algorithm)."""
+    import json
+
+    state = await _api().get("/api/data/telemetry/latest")
+    assert isinstance(state, dict)
+    snap = state.get("snapshot") or {}
+    vals = snap.get("values") or {}
+
+    def _parse(key: str) -> Any:
+        raw = vals.get(key)
+        if not isinstance(raw, str):
+            return raw
+        try:
+            return json.loads(raw)
+        except (ValueError, TypeError):
+            return raw
+
+    return {
+        "available": any(k.startswith("pedro.follower.") for k in vals),
+        "mode": vals.get("pedro.follower.mode"),
+        "busy": vals.get("pedro.follower.busy"),
+        "summary": vals.get("pedro.follower.summary"),
+        "follow_state": _parse("pedro.follower.followState"),
+        "localizer": _parse("pedro.follower.localizer"),
+        "drivetrain": _parse("pedro.follower.drivetrain"),
+        "algorithm": _parse("pedro.follower.algorithm"),
+    }
+
+
 @mcp.tool(title="Telemetry catalog", annotations=READ_ONLY)
 async def get_telemetry_catalog() -> dict[str, Any]:
     """Return the active telemetry signal catalog, including units and roles."""

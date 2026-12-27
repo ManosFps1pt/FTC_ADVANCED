@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
 from recording_viewer.backend.driver_input import load_driver_input, summarize_driver_input
-from recording_viewer.backend.run_analysis import RunAnalysis, event_page, fingerprint, replay_path
+from recording_viewer.backend.run_analysis import RunAnalysis, event_page, fingerprint, pedro_follower_logs, replay_path
 
 from .debugger_results import atomic_json
 from .ftclog import FtcLogError
@@ -200,6 +200,24 @@ def review_routes(service, *, replay_base: str = "/replays/", cache_root: Path |
         try:
             path = analyzer.plot(directory, fingerprint(streams), kind)
             return FileResponse(path, media_type="image/png")
+        except (FtcLogError, OSError, ValueError) as error:
+            raise HTTPException(422, str(error)) from error
+
+    @router.get("/{session_id}/pedro-follower")
+    def pedro_follower(
+        session_id: str,
+        start: Seconds | None = None,
+        end: Seconds | None = None,
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+        offset: Annotated[int, Query(ge=0)] = 0,
+        changes_only: bool = False,
+    ) -> dict:
+        directory, _ = source(session_id)
+        try:
+            result = pedro_follower_logs(
+                directory, start=start, end=end, limit=limit, offset=offset, changes_only=changes_only,
+            )
+            return {"session_id": directory.name, "replay_path": link(directory.name, start), **result}
         except (FtcLogError, OSError, ValueError) as error:
             raise HTTPException(422, str(error)) from error
 
