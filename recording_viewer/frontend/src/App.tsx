@@ -223,7 +223,7 @@ function exportFrameAt(recording: Recording, overlays: Record<Overlay, boolean>,
     graphs: overlays.graphs ? selection.graphs.map((signal, index) => ({
       label: signal.label,
       value: formatValue(snapshot?.values[signal.id], signal.unit),
-      color: COLORS[index],
+      color: COLORS[index % COLORS.length],
       points: graphFrames.map(sample => [(timeNs(sample) - cursor) / 1e9, numeric(sample.values[signal.id])]),
     })) : [],
     gamepads: gamepad ? [{ label: "Driver 1", values: gamepad.gamepad1 }, { label: "Driver 2", values: gamepad.gamepad2 }] : [],
@@ -486,7 +486,7 @@ function RecordingApp() {
   }), [catalogDevices, recording?.catalog?.signals]);
   const traces = signals.filter(signal => selected.includes(signal.id));
   const commandResponses = recording?.debugMessages.filter(message => message.type === "debug_command_response") ?? [];
-  const toggle = (id: string) => setSelected(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id].slice(-MAX_TRACES));
+  const toggle = (id: string) => setSelected(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]);
 
   if (error) return <main className="error"><h1>Could not open recording</h1><pre>{error}</pre>{selectedRecordingId && <button onClick={() => selectRecording(null)}>Back to recordings</button>}</main>;
   if (!selectedRecordingId) return <main className="library">
@@ -513,7 +513,7 @@ function RecordingApp() {
   </label>)}</div>;
   const graphs = <section className="traces">{traces.length ? traces.map((signal, index) =>
     <Trace key={signal.id} signal={signal} snapshots={traceWindow} cursorNs={cursorNs}
-      currentValue={snapshot?.values[signal.id]} color={COLORS[index]} />
+      currentValue={snapshot?.values[signal.id]} color={COLORS[index % COLORS.length]} />
   ) : <p className="empty">Choose up to three graph signals.</p>}</section>;
   const motorPanel = <section className="motor-monitor-section panel">
     <div className="motor-monitor-section-heading"><h2>Motor visualization</h2><span>{motorDevices.length} MOTORS</span></div>
