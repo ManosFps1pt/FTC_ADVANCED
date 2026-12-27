@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import gzip
 import json
 import os
 import shutil
+import tempfile
 import uuid
 from collections import OrderedDict
 from datetime import datetime
@@ -505,6 +507,90 @@ def create_library_app(
         return FileResponse(path, media_type="video/mp4",
                             headers={"Cache-Control": "private, max-age=3600"})
 
+    _export_dir = Path(tempfile.gettempdir()) / "ftc-recording-exports"
+    _export_jobs: dict[str, dict[str, Any]] = {}
+
+    def _export_status_payload(session_id: str) -> dict[str, Any]:
+        job = _export_jobs.get(session_id)
+        out_path = _export_dir / f"{session_id}.mp4"
+        if job is None:
+            if out_path.is_file():
+                return {
+                    "status": "done",
+                    "progress": 100,
+                    "error": "",
+                    "filename": f"{session_id} - Video view.mp4",
+                    "size_bytes": out_path.stat().st_size,
+                    "available": True,
+                }
+            return {"status": "idle", "progress": None, "error": "", "filename": "", "size_bytes": 0, "available": False}
+        return {
+            "status": job["status"],
+            "progress": job["progress"],
+            "error": job["error"],
+            "filename": job["filename"],
+            "size_bytes": out_path.stat().st_size if out_path.is_file() else 0,
+            "available": job["status"] == "done" and out_path.is_file(),
+        }
+
+    async def _run_export_task(session_id: str, video_path: Path, delay: float, duration: float | None, filename: str) -> None:
+        _export_dir.mkdir(parents=True, exist_ok=True)
+        out_path = _export_dir / f"{session_id}.mp4"
+        tmp_path = _export_dir / f"{session_id}.partial.mp4"
+        tmp_path.unlink(missing_ok=True)
+        cmd = ["ffmpeg", "-y", "-progress", "pipe:1", "-nostats"]
+        if delay > 0:
+            cmd.extend(["-ss", f"{delay:.3f}"])
+        cmd.extend(["-i", str(video_path)])
+        if duration is not None and duration > 0:
+            cmd.extend(["-t", f"{duration:.3f}"])
+        if delay <= 0:
+            cmd.extend(["-c", "copy", "-movflags", "+faststart", str(tmp_path)])
+        else:
+            cmd.extend(["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-c:a", "aac", "-threads", "0", "-movflags", "+faststart", str(tmp_path)])
+        job = _export_jobs[session_id]
+        total_us = (duration * 1_000_000) if (duration is not None and duration > 0) else None
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            )
+            job["proc"] = proc
+            if proc.stdout is not None:
+                while True:
+                    line_bytes = await proc.stdout.readline()
+                    if not line_bytes:
+                        break
+                    line = line_bytes.decode("utf-8", errors="replace").strip()
+                    if line.startswith("out_time_us=") and total_us:
+                        try:
+                            out_us = int(line.split("=", 1)[1])
+                            job["progress"] = max(0, min(99, int(out_us * 100 / total_us)))
+                        except ValueError:
+                            pass
+            stderr = await proc.stderr.read() if proc.stderr is not None else b""
+            await proc.wait()
+            if job["status"] == "cancelled":
+                tmp_path.unlink(missing_ok=True)
+                return
+            if proc.returncode != 0:
+                tmp_path.unlink(missing_ok=True)
+                job["status"] = "error"
+                job["progress"] = None
+                job["error"] = (stderr.decode("utf-8", errors="replace").strip().splitlines() or ["ffmpeg failed"])[-1]
+                return
+            os.replace(tmp_path, out_path)
+            job["status"] = "done"
+            job["progress"] = 100
+            job["error"] = ""
+        except Exception as exc:
+            tmp_path.unlink(missing_ok=True)
+            if job["status"] != "cancelled":
+                job["status"] = "error"
+                job["progress"] = None
+                job["error"] = str(exc)
+        finally:
+            job["proc"] = None
+
     @app.get("/api/recordings/{session_id}/screenshot")
     async def get_recording_screenshot(session_id: str, t_s: float = 0.0, video_index: int = 0) -> Response:
         session = get_recording_path(session_id)
@@ -520,6 +606,71 @@ def create_library_app(
             detail = (stderr.decode("utf-8", errors="replace").strip().splitlines() or ["Could not extract frame"])[-1]
             raise HTTPException(status_code=422, detail=detail)
         return Response(content=stdout, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
+
+    @app.get("/api/recordings/{session_id}/export")
+    def get_export_status(session_id: str) -> dict[str, Any]:
+        get_recording_path(session_id)
+        return _export_status_payload(session_id)
+
+    @app.post("/api/recordings/{session_id}/export")
+    async def start_export(
+        session_id: str,
+        video_index: int = 0,
+        delay: float = 0.0,
+        duration: float | None = None,
+        title: str = "",
+    ) -> dict[str, Any]:
+        session = get_recording_path(session_id)
+        existing = _export_jobs.get(session_id)
+        if existing and existing["status"] == "running":
+            return _export_status_payload(session_id)
+        video_path = original_video_at(session, video_index)
+        safe_title = "".join(c if c not in '<>:"/\\|?*' else "_" for c in title.strip())[:100] or session_id
+        filename = f"{safe_title} - Video view.mp4"
+        _export_jobs[session_id] = {
+            "status": "running",
+            "progress": 0,
+            "error": "",
+            "filename": filename,
+            "proc": None,
+        }
+        asyncio.create_task(_run_export_task(session_id, video_path, max(0.0, delay), duration, filename))
+        return _export_status_payload(session_id)
+
+    @app.post("/api/recordings/{session_id}/export/cancel")
+    def cancel_export(session_id: str) -> dict[str, Any]:
+        get_recording_path(session_id)
+        job = _export_jobs.get(session_id)
+        if job and job["status"] == "running":
+            job["status"] = "cancelled"
+            job["progress"] = None
+            proc = job.get("proc")
+            if proc is not None:
+                try:
+                    proc.terminate()
+                except ProcessLookupError:
+                    pass
+        return _export_status_payload(session_id)
+
+    @app.get("/api/recordings/{session_id}/export/download")
+    def download_export(session_id: str) -> FileResponse:
+        get_recording_path(session_id)
+        out_path = _export_dir / f"{session_id}.mp4"
+        if not out_path.is_file():
+            raise HTTPException(status_code=404, detail="No exported video found")
+        payload = _export_status_payload(session_id)
+        filename = payload["filename"] or f"{session_id} - Video view.mp4"
+        return FileResponse(out_path, media_type="video/mp4", filename=filename)
+
+    @app.delete("/api/recordings/{session_id}/export")
+    def delete_export(session_id: str) -> dict[str, Any]:
+        get_recording_path(session_id)
+        job = _export_jobs.get(session_id)
+        if job and job["status"] == "running":
+            raise HTTPException(status_code=409, detail="Cancel the running export before deleting")
+        (_export_dir / f"{session_id}.mp4").unlink(missing_ok=True)
+        _export_jobs.pop(session_id, None)
+        return _export_status_payload(session_id)
 
     @app.post("/api/recordings/{session_id}/video", status_code=201)
     def upload_library_recording_video(session_id: str, clip: UploadFile = File(...)) -> dict[str, str]:

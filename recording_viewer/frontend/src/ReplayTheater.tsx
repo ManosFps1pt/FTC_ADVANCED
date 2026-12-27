@@ -30,7 +30,8 @@ export function useReplayOverlays() {
   return { overlays, toggleOverlay };
 }
 
-export function TheaterHeader({ title, overlays, toggleOverlay, tracePicker, onLeave, exportOptions, videoQuality }: {
+export function TheaterHeader({ sessionId, title, overlays, toggleOverlay, tracePicker, onLeave, exportOptions, videoQuality }: {
+  sessionId: string | null;
   title: string;
   overlays: OverlaySettings;
   toggleOverlay: (key: Overlay) => void;
@@ -50,7 +51,7 @@ export function TheaterHeader({ title, overlays, toggleOverlay, tracePicker, onL
         {videoQuality.levels.map(level => <option key={level.index} value={level.index}>{level.label}</option>)}
         <option value={ORIGINAL_QUALITY}>Original</option>
       </select>}
-      <TheaterExport options={exportOptions} />
+      <TheaterExport sessionId={sessionId} options={exportOptions} />
       <details className="theater-settings">
         <summary>Overlays</summary>
         <div className="theater-settings-panel">
@@ -67,47 +68,86 @@ export function TheaterHeader({ title, overlays, toggleOverlay, tracePicker, onL
   </header>;
 }
 
-function TheaterExport({ options }: { options: TheaterExportOptions }) {
-  const job = useRef<AbortController | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState("");
-  const [download, setDownload] = useState<{ url: string; filename: string } | null>(null);
-  useEffect(() => () => job.current?.abort(), []);
-  useEffect(() => () => { if (download) URL.revokeObjectURL(download.url); }, [download]);
+type ExportStatus = {
+  status: "idle" | "running" | "done" | "error" | "cancelled";
+  progress: number | null;
+  error: string;
+  filename: string;
+  available: boolean;
+};
 
-  const start = async () => {
-    if (job.current) { job.current.abort(); return; }
-    const controller = new AbortController();
-    job.current = controller;
-    setError("");
-    setDownload(null);
-    setProgress(0);
-    try {
-      const { exportTheater } = await import("./theater-export");
-      const blob = await exportTheater(options, controller.signal, setProgress);
-      const filename = (options.title.trim().replace(/[<>:"/\\|?*]/g, "_").slice(0, 100) || "FTC replay") + " - Video view.mp4";
-      const url = URL.createObjectURL(blob);
-      setDownload({ url, filename });
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filename;
-      document.body.append(link);
-      link.click();
-      link.remove();
-    } catch (failure) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Could not export the video.");
-    } finally {
-      job.current = null;
-      setProgress(null);
+function TheaterExport({ sessionId, options }: { sessionId: string | null; options: TheaterExportOptions }) {
+  const [state, setState] = useState<ExportStatus>({ status: "idle", progress: null, error: "", filename: "", available: false });
+
+  useEffect(() => {
+    if (!sessionId) return;
+    let active = true;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const res = await fetch(`/api/recordings/${encodeURIComponent(sessionId)}/export`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json() as ExportStatus;
+        if (!active) return;
+        setState(data);
+        if (data.status === "running") {
+          timer = window.setTimeout(() => void poll(), 1000);
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    };
+    void poll();
+    return () => { active = false; if (timer) window.clearTimeout(timer); };
+  }, [sessionId]);
+
+  const startOrCancel = async () => {
+    if (!sessionId) return;
+    if (state.status === "running") {
+      const res = await fetch(`/api/recordings/${encodeURIComponent(sessionId)}/export/cancel`, { method: "POST" });
+      if (res.ok) setState(await res.json() as ExportStatus);
+      return;
+    }
+    const params = new URLSearchParams({
+      delay: String(Math.max(0, options.delay)),
+      duration: String(options.duration),
+      title: options.title,
+    });
+    const res = await fetch(`/api/recordings/${encodeURIComponent(sessionId)}/export?${params.toString()}`, { method: "POST" });
+    if (res.ok) {
+      const data = await res.json() as ExportStatus;
+      setState(data);
+      if (data.status === "running") {
+        const poll = async () => {
+          const r = await fetch(`/api/recordings/${encodeURIComponent(sessionId)}/export`, { cache: "no-store" });
+          if (!r.ok) return;
+          const d = await r.json() as ExportStatus;
+          setState(d);
+          if (d.status === "running") window.setTimeout(() => void poll(), 1000);
+        };
+        window.setTimeout(() => void poll(), 1000);
+      }
     }
   };
 
+  const remove = async () => {
+    if (!sessionId) return;
+    const res = await fetch(`/api/recordings/${encodeURIComponent(sessionId)}/export`, { method: "DELETE" });
+    if (res.ok) setState(await res.json() as ExportStatus);
+  };
+
+  const downloadUrl = sessionId ? `/api/recordings/${encodeURIComponent(sessionId)}/export/download` : "#";
+
   return <div className="theater-export">
-    <button type="button" onClick={() => void start()} aria-label={progress === null ? undefined : "Cancel video export"}>
-      {progress === null ? "Export MP4" : `Cancel · ${progress}%`}
+    <button type="button" onClick={() => void startOrCancel()} aria-label={state.status === "running" ? "Cancel video export" : undefined}>
+      {state.status === "running" ? `Cancel · ${state.progress ?? 0}%` : "Export MP4"}
     </button>
-    {(download || error) && <div className="theater-export-result" role={error ? "alert" : "status"}>
-      {error || (download && <a href={download.url} download={download.filename}>Download 1080p MP4</a>)}
+    {(state.available || state.error) && <div className="theater-export-result" role={state.error ? "alert" : "status"}>
+      {state.error || (state.available && <>
+        <a href={downloadUrl} download={state.filename || "export.mp4"}>Download MP4</a>
+        {" "}
+        <button type="button" onClick={() => void remove()}>Delete</button>
+      </>)}
     </div>}
   </div>;
 }

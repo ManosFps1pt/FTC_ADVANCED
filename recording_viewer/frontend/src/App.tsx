@@ -567,7 +567,7 @@ function RecordingApp() {
       </section>}
       {selectedVideo && !showTheater && <VideoUpload sessionId={selectedRecordingId} />}
       {showTheater && syncedVideo ? <>
-        <TheaterHeader title={title} overlays={overlays} toggleOverlay={toggleOverlay} tracePicker={tracePicker}
+        <TheaterHeader sessionId={selectedRecordingId} title={title} overlays={overlays} toggleOverlay={toggleOverlay} tracePicker={tracePicker}
           videoQuality={videoQuality}
           exportOptions={{ ...syncedVideo, duration, title, frameAt: seconds => exportFrameAt(recording, overlays, {
             lights: rgbLights, motors: motorDevices, graphs: traces, localization: localizationSignal,
