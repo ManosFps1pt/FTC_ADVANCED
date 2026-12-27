@@ -553,7 +553,7 @@ function RecordingApp() {
         <div className="trace-column-heading"><p className="eyebrow">Telemetry Lab</p><strong>Traces · {traces.length} / {MAX_TRACES}</strong></div>
         {tracePicker}{graphs}
       </aside>}
-      {selectedVideo ? <ReplayVideo key={selectedVideo.url} clip={selectedVideo} playbackSeconds={playbackSeconds}
+      {selectedVideo ? <ReplayVideo key={selectedVideo.url} clip={selectedVideo} playbackSeconds={playbackSeconds} muted={!showTheater}
         seekVersion={playbackSeekVersion}
         playing={playing} onSyncedClip={setSyncedVideo} onPlaybackTime={updateFromVideoClock}
         onVideoClockActive={setVideoClockActive} onQualityChange={setVideoQuality}

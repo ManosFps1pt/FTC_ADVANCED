@@ -46,7 +46,7 @@ async function videoRequest(url: string, operation?: Operation): Promise<VideoSt
 }
 
 export function ReplayVideo({ clip, children, playbackSeconds, seekVersion, playing, onSyncedClip, onPlaybackTime,
-  onVideoClockActive, onTogglePlayback, onDelete, onQualityChange }: {
+  onVideoClockActive, onTogglePlayback, onDelete, onQualityChange, muted = true }: {
   clip: { name: string; url: string };
   children?: ReactNode;
   playbackSeconds: number;
@@ -58,8 +58,12 @@ export function ReplayVideo({ clip, children, playbackSeconds, seekVersion, play
   onTogglePlayback?: () => void;
   onDelete?: () => void;
   onQualityChange?: (quality: VideoQualityState | null) => void;
+  muted?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.muted = muted;
+  }, [muted]);
   const hlsRef = useRef<import("hls.js").default | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
   const [mediaError, setMediaError] = useState(false);
@@ -389,7 +393,7 @@ export function ReplayVideo({ clip, children, playbackSeconds, seekVersion, play
       </div>
     </div>
     <div className="video-stage" onClick={onTogglePlayback}>
-      <video key={source ?? "loading"} ref={videoRef} muted playsInline
+      <video key={source ?? "loading"} ref={videoRef} muted={muted} playsInline
         preload={usingHls || status?.playback_ready ? "auto" : "metadata"} hidden={!visible}
         onPause={() => { setBuffering(false); onVideoClockActive(false); }}
         onWaiting={() => setBuffering(true)}
