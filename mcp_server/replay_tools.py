@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import Callable
 from typing import Annotated, Literal
 import re
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from uuid import UUID
 
 from mcp.server.fastmcp import FastMCP, Image
@@ -232,3 +232,39 @@ def register_replay_tools(
         """Return a PNG overview, shooter-deceleration plot or electrical event plot for a saved run."""
         image = await api_factory(timeout_s=45).get_png(_path(run, f"plot/{kind}"))
         return Image(data=image, format="png")
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_video_screenshot(run: str = "latest", t_s: Seconds = 0.0, video_index: int = 0) -> Image:
+        """Return a JPEG screenshot from the recorded video at the given timestamp (t_s in seconds)."""
+        import asyncio
+        import os
+        from pathlib import Path
+
+        rec_root = os.environ.get("FTC_RECORDING_DIR")
+        if rec_root:
+            root = Path(rec_root)
+            if run == "latest":
+                dirs = sorted([d for d in root.iterdir() if d.is_dir()], key=lambda d: d.stat().st_mtime, reverse=True)
+                if not dirs:
+                    raise ValueError("No recordings found")
+                session_dir = dirs[0]
+            else:
+                session_dir = root / run
+            video_dir = session_dir / "video"
+            mp4s = sorted((video_dir if video_dir.is_dir() else session_dir).glob("*.mp4"))
+            if video_index < 0 or video_index >= len(mp4s):
+                raise ValueError(f"Video index {video_index} not found (found {len(mp4s)} clips)")
+            proc = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-ss", f"{max(0.0, t_s):.3f}", "-i", str(mp4s[video_index]),
+                "-frames:v", "1", "-q:v", "3", "-f", "image2", "-c:v", "mjpeg", "pipe:1",
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await proc.communicate()
+            if proc.returncode != 0 or not stdout:
+                detail = (stderr.decode("utf-8", errors="replace").strip().splitlines() or ["ffmpeg failed"])[-1]
+                raise RuntimeError(detail)
+            return Image(data=stdout, format="jpeg")
+
+        target = "latest" if run == "latest" else quote(run, safe="")
+        image = await api_factory(timeout_s=30).get_png(f"/api/recordings/{target}/screenshot?t_s={t_s}&video_index={video_index}")
+        return Image(data=image, format="jpeg")

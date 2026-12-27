@@ -505,6 +505,22 @@ def create_library_app(
         return FileResponse(path, media_type="video/mp4",
                             headers={"Cache-Control": "private, max-age=3600"})
 
+    @app.get("/api/recordings/{session_id}/screenshot")
+    async def get_recording_screenshot(session_id: str, t_s: float = 0.0, video_index: int = 0) -> Response:
+        session = get_recording_path(session_id)
+        video_path = original_video_at(session, video_index)
+        seek_s = max(0.0, t_s)
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-ss", f"{seek_s:.3f}", "-i", str(video_path),
+            "-frames:v", "1", "-q:v", "3", "-f", "image2", "-c:v", "mjpeg", "pipe:1",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await proc.communicate()
+        if proc.returncode != 0 or not stdout:
+            detail = (stderr.decode("utf-8", errors="replace").strip().splitlines() or ["Could not extract frame"])[-1]
+            raise HTTPException(status_code=422, detail=detail)
+        return Response(content=stdout, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
+
     @app.post("/api/recordings/{session_id}/video", status_code=201)
     def upload_library_recording_video(session_id: str, clip: UploadFile = File(...)) -> dict[str, str]:
         session = get_recording_path(session_id)
