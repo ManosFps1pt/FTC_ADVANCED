@@ -166,10 +166,15 @@ export function ReplayVideo({ clip, children, playbackSeconds, seekVersion, play
           enableWorker: true,
           autoStartLoad: true,
           startLevel: -1,
-          // Start conservatively so playback begins fast on slow links, then ramp up automatically.
+          capLevelToPlayerSize: true,
+          // Start conservatively and drop quality quickly when buffering on high-bitrate clips.
           abrEwmaDefaultEstimate: 500_000,
-          abrBandWidthFactor: 0.85,
-          abrBandWidthUpFactor: 0.75,
+          abrEwmaFastVoD: 1.5,
+          abrEwmaSlowVoD: 3.0,
+          abrBandWidthFactor: 0.7,
+          abrBandWidthUpFactor: 0.5,
+          maxStarvationDelay: 2,
+          maxLoadingDelay: 2,
           maxBufferLength: 30,
           maxMaxBufferLength: 60,
           backBufferLength: 15,
