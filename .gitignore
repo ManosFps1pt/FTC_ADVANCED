@@ -68,6 +68,7 @@ web_driver_station/adb_device_roles.local.json
 web_driver_station/camera_capture.local.json
 # Local private SSH key
 ssh-key-2026-08-20 (1).key
+server.key
 # Large local recording video
 web_driver_station/recordings/740a2527-62f6-4a85-8148-3f157b8a6af0/video/20260518_200311.mp4
 recording_viewer/frontend/node_modules/

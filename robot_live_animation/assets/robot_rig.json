@@ -1,0 +1,543 @@
+{
+  "model_file": "robot.glb",
+  "root_node": "Robot_Root",
+  "total_triangles": 241076,
+  "coordinate_system": "glTF Y-up (+X right, +Y up, +Z front-south)",
+  "links": {
+    "Turret_Pivot": {
+      "node": "Turret_Pivot",
+      "mesh_node": "Turret_Pivot_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        0.0,
+        1.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        -0.0019,
+        0.1815,
+        -0.0103
+      ],
+      "role": "turret",
+      "unit": "deg",
+      "min_deg": -180.0,
+      "max_deg": 180.0
+    },
+    "Turret_Drive_Shaft_Pivot": {
+      "node": "Turret_Drive_Shaft_Pivot",
+      "mesh_node": "Turret_Drive_Shaft_Pivot_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        0.0,
+        1.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        -0.0019,
+        0.16,
+        -0.1355
+      ],
+      "coupled_to": "Turret_Pivot",
+      "ratio": -4.0
+    },
+    "Turret_Servo_Gear_L_Pivot": {
+      "node": "Turret_Servo_Gear_L_Pivot",
+      "mesh_node": "Turret_Servo_Gear_L_Pivot_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        0.0,
+        1.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        -0.0419,
+        0.16,
+        -0.132
+      ],
+      "coupled_to": "Turret_Pivot",
+      "ratio": 1.0
+    },
+    "Turret_Servo_Gear_R_Pivot": {
+      "node": "Turret_Servo_Gear_R_Pivot",
+      "mesh_node": "Turret_Servo_Gear_R_Pivot_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        0.0,
+        1.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        0.0381,
+        0.16,
+        -0.132
+      ],
+      "coupled_to": "Turret_Pivot",
+      "ratio": 1.0
+    },
+    "Flywheel_Pivot": {
+      "node": "Flywheel_Pivot",
+      "mesh_node": "Flywheel_Pivot_Mesh",
+      "parent": "Turret_Pivot",
+      "axis": [
+        0.49132,
+        -0.0,
+        0.870979
+      ],
+      "rest_world_pos_gltf": [
+        0.0479,
+        0.2335,
+        -0.0276
+      ],
+      "role": "shooter",
+      "unit": "rpm"
+    },
+    "Interm_Gear_Pivot": {
+      "node": "Interm_Gear_Pivot",
+      "mesh_node": "Interm_Gear_Pivot_Mesh",
+      "parent": "Turret_Pivot",
+      "axis": [
+        0.49132,
+        -0.0,
+        0.870979
+      ],
+      "rest_world_pos_gltf": [
+        0.0788,
+        0.2688,
+        0.0124
+      ],
+      "coupled_to": "Flywheel_Pivot",
+      "ratio": -2.0
+    },
+    "Motor1_Shaft_Pivot": {
+      "node": "Motor1_Shaft_Pivot",
+      "mesh_node": "Motor1_Shaft_Pivot_Mesh",
+      "parent": "Turret_Pivot",
+      "axis": [
+        0.49132,
+        -0.0,
+        0.870979
+      ],
+      "rest_world_pos_gltf": [
+        0.0694,
+        0.2206,
+        -0.1128
+      ],
+      "coupled_to": "Flywheel_Pivot",
+      "ratio": 1.5
+    },
+    "Motor2_Shaft_Pivot": {
+      "node": "Motor2_Shaft_Pivot",
+      "mesh_node": "Motor2_Shaft_Pivot_Mesh",
+      "parent": "Turret_Pivot",
+      "axis": [
+        0.49132,
+        -0.0,
+        0.870979
+      ],
+      "rest_world_pos_gltf": [
+        0.1166,
+        0.2645,
+        -0.015
+      ],
+      "coupled_to": "Flywheel_Pivot",
+      "ratio": 1.5
+    },
+    "Hood_Pivot": {
+      "node": "Hood_Pivot",
+      "mesh_node": "Hood_Pivot_Mesh",
+      "parent": "Turret_Pivot",
+      "axis": [
+        -0.49132,
+        0.0,
+        -0.870979
+      ],
+      "rest_world_pos_gltf": [
+        0.063061,
+        0.233322,
+        0.004112
+      ],
+      "role": "hood",
+      "unit": "deg",
+      "min_deg": -25.0,
+      "max_deg": 15.0
+    },
+    "Hood_Axle_Pivot": {
+      "node": "Hood_Axle_Pivot",
+      "mesh_node": "Hood_Axle_Pivot_Mesh",
+      "parent": "Turret_Pivot",
+      "axis": [
+        -0.49132,
+        0.0,
+        -0.870979
+      ],
+      "rest_world_pos_gltf": [
+        -0.046313,
+        0.287118,
+        0.122635
+      ],
+      "coupled_to": "Hood_Pivot",
+      "ratio": -6.0
+    },
+    "Hood_Servo_Pivot": {
+      "node": "Hood_Servo_Pivot",
+      "mesh_node": "Hood_Servo_Pivot_Mesh",
+      "parent": "Turret_Pivot",
+      "axis": [
+        -0.49132,
+        0.0,
+        -0.870979
+      ],
+      "rest_world_pos_gltf": [
+        -0.047255,
+        0.255798,
+        0.118056
+      ],
+      "coupled_to": "Hood_Pivot",
+      "ratio": 9.6
+    },
+    "Counter_Roller_Lower_Pivot": {
+      "node": "Counter_Roller_Lower_Pivot",
+      "mesh_node": "Counter_Roller_Lower_Pivot_Mesh",
+      "parent": "Hood_Pivot",
+      "axis": [
+        0.49132,
+        -0.0,
+        0.870979
+      ],
+      "rest_world_pos_gltf": [
+        -0.057212,
+        0.269644,
+        0.02157
+      ],
+      "coupled_to": "Flywheel_Pivot",
+      "ratio": -1.5
+    },
+    "Counter_Roller_Upper_Pivot": {
+      "node": "Counter_Roller_Upper_Pivot",
+      "mesh_node": "Counter_Roller_Upper_Pivot_Mesh",
+      "parent": "Hood_Pivot",
+      "axis": [
+        0.49132,
+        -0.0,
+        0.870979
+      ],
+      "rest_world_pos_gltf": [
+        -0.047749,
+        0.295073,
+        0.016233
+      ],
+      "coupled_to": "Flywheel_Pivot",
+      "ratio": -1.5
+    },
+    "Intake_Motor_Pivot": {
+      "node": "Intake_Motor_Pivot",
+      "mesh_node": "Intake_Motor_Pivot_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        0.06646,
+        0.156282,
+        0.139763
+      ],
+      "role": "intake",
+      "unit": "rpm"
+    },
+    "Intake_Layer1_Pivot": {
+      "node": "Intake_Layer1_Pivot",
+      "mesh_node": "Intake_Layer1_Pivot_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        0.164,
+        0.084092,
+        0.215551
+      ],
+      "coupled_to": "Intake_Motor_Pivot",
+      "ratio": 1.0
+    },
+    "Intake_Layer2_Pivot": {
+      "node": "Intake_Layer2_Pivot",
+      "mesh_node": "Intake_Layer2_Pivot_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        0.000567,
+        0.104695,
+        0.157956
+      ],
+      "coupled_to": "Intake_Motor_Pivot",
+      "ratio": 1.0
+    },
+    "Intake_Layer3_Pivot": {
+      "node": "Intake_Layer3_Pivot",
+      "mesh_node": "Intake_Layer3_Pivot_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        -0.116,
+        0.121348,
+        0.097404
+      ],
+      "coupled_to": "Intake_Motor_Pivot",
+      "ratio": 1.0
+    },
+    "Intake_Layer4_Pivot": {
+      "node": "Intake_Layer4_Pivot",
+      "mesh_node": "Intake_Layer4_Pivot_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        -0.116,
+        0.142556,
+        0.039144
+      ],
+      "coupled_to": "Intake_Motor_Pivot",
+      "ratio": 1.0
+    },
+    "Intake_Layer5_Pivot": {
+      "node": "Intake_Layer5_Pivot",
+      "mesh_node": "Intake_Layer5_Pivot_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        -1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        -0.116,
+        0.14256,
+        -0.077956
+      ],
+      "coupled_to": "Intake_Motor_Pivot",
+      "ratio": 1.0
+    },
+    "Intake_5th_Lower_Axle_Pivot": {
+      "node": "Intake_5th_Lower_Axle_Pivot",
+      "mesh_node": "Intake_5th_Lower_Axle_Pivot_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        -0.008,
+        0.1105,
+        -0.0765
+      ],
+      "coupled_to": "Intake_Motor_Pivot",
+      "ratio": 1.0
+    },
+    "Mecanum_FL": {
+      "node": "Mecanum_FL",
+      "mesh_node": "Mecanum_FL_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        -0.1351,
+        0.043,
+        0.12
+      ],
+      "role": "wheel_fl",
+      "unit": "rpm"
+    },
+    "DT_Pulley_FL": {
+      "node": "DT_Pulley_FL",
+      "mesh_node": "DT_Pulley_FL_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        -0.1475,
+        0.0216,
+        -0.0032
+      ],
+      "coupled_to": "Mecanum_FL",
+      "ratio": 1.0
+    },
+    "Mecanum_FR": {
+      "node": "Mecanum_FR",
+      "mesh_node": "Mecanum_FR_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        0.1351,
+        0.043,
+        0.12
+      ],
+      "role": "wheel_fr",
+      "unit": "rpm"
+    },
+    "DT_Pulley_FR": {
+      "node": "DT_Pulley_FR",
+      "mesh_node": "DT_Pulley_FR_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        0.1475,
+        0.0216,
+        -0.0032
+      ],
+      "coupled_to": "Mecanum_FR",
+      "ratio": 1.0
+    },
+    "Mecanum_BL": {
+      "node": "Mecanum_BL",
+      "mesh_node": "Mecanum_BL_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        -0.1351,
+        0.043,
+        -0.12
+      ],
+      "role": "wheel_bl",
+      "unit": "rpm"
+    },
+    "DT_Pulley_BL": {
+      "node": "DT_Pulley_BL",
+      "mesh_node": "DT_Pulley_BL_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        -0.1475,
+        0.0216,
+        -0.0455
+      ],
+      "coupled_to": "Mecanum_BL",
+      "ratio": 1.0
+    },
+    "Mecanum_BR": {
+      "node": "Mecanum_BR",
+      "mesh_node": "Mecanum_BR_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        0.1351,
+        0.043,
+        -0.12
+      ],
+      "role": "wheel_br",
+      "unit": "rpm"
+    },
+    "DT_Pulley_BR": {
+      "node": "DT_Pulley_BR",
+      "mesh_node": "DT_Pulley_BR_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        0.1475,
+        0.0216,
+        -0.0455
+      ],
+      "coupled_to": "Mecanum_BR",
+      "ratio": 1.0
+    },
+    "Flower_Pivot": {
+      "node": "Flower_Pivot",
+      "mesh_node": "Flower_Pivot_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        -1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        0.121,
+        0.123492,
+        0.190414
+      ],
+      "role": "flower",
+      "unit": "deg",
+      "min_deg": 0.0,
+      "max_deg": 80.0
+    },
+    "Flower_Servo_Pivot": {
+      "node": "Flower_Servo_Pivot",
+      "mesh_node": "Flower_Servo_Pivot_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        1.0,
+        0.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        0.08545,
+        0.152385,
+        0.179453
+      ],
+      "coupled_to": "Flower_Pivot",
+      "ratio": 1.6
+    },
+    "Servo_Stop_Pivot": {
+      "node": "Servo_Stop_Pivot",
+      "mesh_node": "Servo_Stop_Pivot_Mesh",
+      "parent": "Robot_Root",
+      "axis": [
+        0.0,
+        -1.0,
+        -0.0
+      ],
+      "rest_world_pos_gltf": [
+        -0.0733,
+        0.1312,
+        -0.0169
+      ],
+      "role": "stopper",
+      "unit": "deg",
+      "min_deg": 0.0,
+      "max_deg": 50.0
+    }
+  }
+}

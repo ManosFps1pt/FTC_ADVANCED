@@ -1,0 +1,894 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FTC 25070 — Live Robot 3D Dashboard</title>
+  <style>
+    :root {
+      --bg: #0c1118;
+      --panel: rgba(15, 21, 31, 0.84);
+      --border: rgba(255, 255, 255, 0.12);
+      --accent: #f4c430;
+      --ok: #3ddc97;
+      --warn: #ff9f43;
+      --text: #eef2f7;
+      --muted: #93a1b5;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 42%, #1e2837 0%, #0c1118 72%);
+      color: var(--text);
+      font: 13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+    canvas:active { cursor: grabbing; }
+    .hud-top {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      gap: 12px;
+    }
+    .card {
+      pointer-events: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      backdrop-filter: blur(10px);
+      padding: 10px 14px;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.35);
+    }
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      font-size: 14px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(255,255,255,0.08);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--warn);
+    }
+    .dot.live { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .stats {
+      margin-top: 6px;
+      display: flex;
+      gap: 14px;
+      color: var(--muted);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    .stats b { color: var(--text); font-weight: 600; }
+    .panel-controls {
+      width: 286px;
+      max-height: calc(100vh - 28px);
+      overflow-y: auto;
+    }
+    .section-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin: 10px 0 6px;
+      font-weight: 700;
+    }
+    .section-title:first-child { margin-top: 2px; }
+    .ctrl {
+      margin-bottom: 8px;
+    }
+    .ctrl-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      margin-bottom: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .ctrl-head span:last-child { color: var(--accent); font-weight: 600; }
+    input[type=range] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+      height: 5px;
+    }
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    button {
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.06);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 5px 9px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { background: rgba(255,255,255,0.14); }
+    button.primary {
+      background: rgba(244, 196, 48, 0.16);
+      border-color: rgba(244, 196, 48, 0.45);
+      color: #ffe38a;
+    }
+    .hud-bottom {
+      position: fixed;
+      bottom: 12px;
+      left: 14px;
+      pointer-events: none;
+      color: var(--muted);
+      font-size: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+    }
+    #loading {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(12, 17, 24, 0.9);
+      font-size: 15px;
+      font-weight: 600;
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+  <div id="loading">Loading robot.glb (74k tris)...</div>
+
+  <div class="hud-top">
+    <div class="card">
+      <div class="title-row">
+        <span>FTC 25070 — Live Robot Twin</span>
+        <span class="badge"><span id="wsDot" class="dot"></span><span id="wsText">CONNECTING</span></span>
+      </div>
+      <div class="stats">
+        <span>FPS: <b id="fpsVal">--</b></span>
+        <span>Tris: <b id="triVal">--</b></span>
+        <span>Pose: <b id="poseVal">0.00, 0.00 m · 0°</b></span>
+      </div>
+      <div class="btn-row">
+        <button onclick="setCameraPreset('iso')">Iso</button>
+        <button onclick="setCameraPreset('front')">Front</button>
+        <button onclick="setCameraPreset('side')">Side</button>
+        <button onclick="setCameraPreset('top')">Top</button>
+        <button onclick="setCameraPreset('turret')">Turret</button>
+      </div>
+    </div>
+
+    <div class="card panel-controls">
+      <div class="section-title">Turret &amp; Shooter</div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Turret Yaw</span><span id="val-turret">0.0°</span></div>
+        <input id="sl-turret" type="range" min="-180" max="180" step="1" value="0">
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Shooter Flywheel</span><span id="val-shooter">0 RPM</span></div>
+        <input id="sl-shooter" type="range" min="-3500" max="3500" step="50" value="0">
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Hood Tilt</span><span id="val-hood">0.0°</span></div>
+        <input id="sl-hood" type="range" min="-25" max="15" step="0.5" value="0">
+      </div>
+
+      <div class="section-title">Intake &amp; Transfer</div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Intake Rollers</span><span id="val-intake">0 RPM</span></div>
+        <input id="sl-intake" type="range" min="-800" max="800" step="20" value="0">
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Flower Flap</span><span id="val-flower">0.0°</span></div>
+        <input id="sl-flower" type="range" min="0" max="80" step="1" value="0">
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Stopper Gate</span><span id="val-stopper">0.0°</span></div>
+        <input id="sl-stopper" type="range" min="0" max="50" step="1" value="0">
+      </div>
+
+      <div class="section-title">Drivetrain (Mecanum)</div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Wheel Drive</span><span id="val-drive">0 RPM</span></div>
+        <input id="sl-drive" type="range" min="-350" max="350" step="10" value="0">
+      </div>
+
+      <div class="btn-row">
+        <button class="primary" onclick="sendCmd('stop_all', {})">Stop Motors</button>
+        <button onclick="sendCmd('reset', {})">Reset Rest</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="hud-bottom">Left-drag: orbit · Right-drag: pan · Scroll: zoom · Python WebSocket live sync</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------------- Minimal Float32 Mat4 / Quat math ----------------
+  function mat4Create() {
+    const m = new Float32Array(16);
+    m[0] = m[5] = m[10] = m[15] = 1;
+    return m;
+  }
+  function mat4Mul(out, a, b) {
+    const a00=a[0],a01=a[1],a02=a[2],a03=a[3],
+          a10=a[4],a11=a[5],a12=a[6],a13=a[7],
+          a20=a[8],a21=a[9],a22=a[10],a23=a[11],
+          a30=a[12],a31=a[13],a32=a[14],a33=a[15];
+    for (let i = 0; i < 4; i++) {
+      const b0=b[i*4], b1=b[i*4+1], b2=b[i*4+2], b3=b[i*4+3];
+      out[i*4]   = a00*b0 + a10*b1 + a20*b2 + a30*b3;
+      out[i*4+1] = a01*b0 + a11*b1 + a21*b2 + a31*b3;
+      out[i*4+2] = a02*b0 + a12*b1 + a22*b2 + a32*b3;
+      out[i*4+3] = a03*b0 + a13*b1 + a23*b2 + a33*b3;
+    }
+    return out;
+  }
+  function mat4Perspective(out, fovyRad, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovyRad / 2);
+    out.fill(0);
+    out[0] = f / aspect;
+    out[5] = f;
+    out[10] = (far + near) / (near - far);
+    out[11] = -1;
+    out[14] = (2 * far * near) / (near - far);
+    return out;
+  }
+  function mat4LookAt(out, eye, center, up) {
+    let zx = eye[0]-center[0], zy = eye[1]-center[1], zz = eye[2]-center[2];
+    let len = Math.hypot(zx, zy, zz) || 1;
+    zx /= len; zy /= len; zz /= len;
+    let xx = up[1]*zz - up[2]*zy, xy = up[2]*zx - up[0]*zz, xz = up[0]*zy - up[1]*zx;
+    len = Math.hypot(xx, xy, xz) || 1;
+    xx /= len; xy /= len; xz /= len;
+    const yx = zy*xz - zz*xy, yy = zz*xx - zx*xz, yz = zx*xy - zy*xx;
+    out[0]=xx; out[1]=yx; out[2]=zx; out[3]=0;
+    out[4]=xy; out[5]=yy; out[6]=zy; out[7]=0;
+    out[8]=xz; out[9]=yz; out[10]=zz; out[11]=0;
+    out[12]=-(xx*eye[0]+xy*eye[1]+xz*eye[2]);
+    out[13]=-(yx*eye[0]+yy*eye[1]+yz*eye[2]);
+    out[14]=-(zx*eye[0]+zy*eye[1]+zz*eye[2]);
+    out[15]=1;
+    return out;
+  }
+  function mat4FromTRS(out, t, q, s) {
+    const x=q[0], y=q[1], z=q[2], w=q[3];
+    const x2=x+x, y2=y+y, z2=z+z;
+    const xx=x*x2, xy=x*y2, xz=x*z2;
+    const yy=y*y2, yz=y*z2, zz=z*z2;
+    const wx=w*x2, wy=w*y2, wz=w*z2;
+    const sx=s[0], sy=s[1], sz=s[2];
+    out[0]=(1-(yy+zz))*sx; out[1]=(xy+wz)*sx;     out[2]=(xz-wy)*sx;     out[3]=0;
+    out[4]=(xy-wz)*sy;     out[5]=(1-(xx+zz))*sy; out[6]=(yz+wx)*sy;     out[7]=0;
+    out[8]=(xz+wy)*sz;     out[9]=(yz-wx)*sz;     out[10]=(1-(xx+yy))*sz;out[11]=0;
+    out[12]=t[0];          out[13]=t[1];          out[14]=t[2];          out[15]=1;
+    return out;
+  }
+  function quatMul(out, a, b) {
+    const ax=a[0],ay=a[1],az=a[2],aw=a[3];
+    const bx=b[0],by=b[1],bz=b[2],bw=b[3];
+    out[0]=aw*bx + ax*bw + ay*bz - az*by;
+    out[1]=aw*by - ax*bz + ay*bw + az*bx;
+    out[2]=aw*bz + ax*by - ay*bx + az*bw;
+    out[3]=aw*bw - ax*bx - ay*by - az*bz;
+    return out;
+  }
+  function quatAxisAngle(out, axis, rad) {
+    const half = rad * 0.5;
+    const s = Math.sin(half);
+    out[0] = axis[0] * s;
+    out[1] = axis[1] * s;
+    out[2] = axis[2] * s;
+    out[3] = Math.cos(half);
+    return out;
+  }
+
+  // ---------------- WebGL2 Setup ----------------
+  const canvas = document.getElementById('gl');
+  const gl = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' });
+  if (!gl) {
+    document.getElementById('loading').textContent = 'WebGL2 is required.';
+    return;
+  }
+
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(s));
+    }
+    return s;
+  }
+  function createProgram(vsSrc, fsSrc) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(p));
+    }
+    return p;
+  }
+
+  const progMesh = createProgram(`#version 300 es
+    precision highp float;
+    layout(location=0) in vec3 aPos;
+    layout(location=1) in vec3 aNorm;
+    uniform mat4 uMVP;
+    uniform mat4 uModel;
+    out vec3 vNorm;
+    out vec3 vWorldPos;
+    void main() {
+      vec4 wp = uModel * vec4(aPos, 1.0);
+      vWorldPos = wp.xyz;
+      vNorm = mat3(uModel) * aNorm;
+      gl_Position = uMVP * vec4(aPos, 1.0);
+    }`,
+    `#version 300 es
+    precision highp float;
+    in vec3 vNorm;
+    in vec3 vWorldPos;
+    uniform vec4 uBaseColor;
+    uniform float uMetallic;
+    uniform float uRoughness;
+    uniform vec3 uEye;
+    out vec4 outColor;
+    void main() {
+      vec3 N = normalize(vNorm);
+      if (!gl_FrontFacing) N = -N;
+      vec3 V = normalize(uEye - vWorldPos);
+      vec3 L1 = normalize(vec3(0.65, 1.0, 0.55));
+      vec3 L2 = normalize(vec3(-0.7, 0.4, -0.6));
+      float d1 = max(dot(N, L1), 0.0);
+      float d2 = max(dot(N, L2), 0.0) * 0.42;
+      float hemi = 0.5 + 0.5 * N.y;
+      vec3 ambient = mix(vec3(0.16, 0.19, 0.24), vec3(0.38, 0.41, 0.46), hemi);
+      vec3 H = normalize(L1 + V);
+      float shininess = mix(96.0, 12.0, clamp(uRoughness, 0.05, 1.0));
+      float spec = pow(max(dot(N, H), 0.0), shininess) * mix(0.25, 0.75, uMetallic);
+      vec3 base = uBaseColor.rgb;
+      vec3 lit = base * (ambient + d1 * 0.85 + d2 * 0.55) + mix(vec3(1.0), base, uMetallic) * spec;
+      // Simple tone mapping + gamma
+      lit = lit / (lit + vec3(0.65));
+      lit = pow(lit, vec3(1.0 / 2.0));
+      outColor = vec4(lit, uBaseColor.a);
+    }`
+  );
+
+  const progGrid = createProgram(`#version 300 es
+    precision highp float;
+    layout(location=0) in vec3 aPos;
+    uniform mat4 uVP;
+    void main() { gl_Position = uVP * vec4(aPos, 1.0); }`,
+    `#version 300 es
+    precision highp float;
+    uniform vec4 uColor;
+    out vec4 outColor;
+    void main() { outColor = uColor; }`
+  );
+
+  // Build floor grid VAO
+  const gridVerts = [];
+  const gridHalf = 1.8, gridStep = 0.3;
+  for (let i = -6; i <= 6; i++) {
+    const p = i * gridStep;
+    gridVerts.push(p, 0, -gridHalf, p, 0, gridHalf);
+    gridVerts.push(-gridHalf, 0, p, gridHalf, 0, p);
+  }
+  const gridVAO = gl.createVertexArray();
+  gl.bindVertexArray(gridVAO);
+  const gridVBO = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, gridVBO);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(gridVerts), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+  const gridCount = gridVerts.length / 3;
+
+  // ---------------- GLB Loader ----------------
+  function getAccessorArray(gltf, bin, accIndex) {
+    const acc = gltf.accessors[accIndex];
+    const bv = gltf.bufferViews[acc.bufferView];
+    const byteOffset = (bv.byteOffset || 0) + (acc.byteOffset || 0);
+    const numComps = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }[acc.type];
+    const count = acc.count * numComps;
+    const ctor = {
+      5120: Int8Array, 5121: Uint8Array,
+      5122: Int16Array, 5123: Uint16Array,
+      5125: Uint32Array, 5126: Float32Array
+    }[acc.componentType];
+    if (!bv.byteStride || bv.byteStride === numComps * ctor.BYTES_PER_ELEMENT) {
+      return new ctor(bin, byteOffset, count);
+    }
+    // Strided fallback
+    const out = new ctor(count);
+    const stride = bv.byteStride;
+    const dv = new DataView(bin);
+    for (let i = 0; i < acc.count; i++) {
+      const base = byteOffset + i * stride;
+      for (let c = 0; c < numComps; c++) {
+        const off = base + c * ctor.BYTES_PER_ELEMENT;
+        out[i * numComps + c] = acc.componentType === 5126 ? dv.getFloat32(off, true)
+          : acc.componentType === 5123 ? dv.getUint16(off, true)
+          : dv.getUint32(off, true);
+      }
+    }
+    return out;
+  }
+
+  function parseGLB(buffer) {
+    const dv = new DataView(buffer);
+    const magic = dv.getUint32(0, true);
+    if (magic !== 0x46546C67) throw new Error('Invalid GLB magic');
+    let offset = 12;
+    let gltf = null;
+    let bin = null;
+    while (offset < buffer.byteLength) {
+      const chunkLen = dv.getUint32(offset, true);
+      const chunkType = dv.getUint32(offset + 4, true);
+      const start = offset + 8;
+      if (chunkType === 0x4E4F534A) {
+        gltf = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, start, chunkLen)));
+      } else if (chunkType === 0x004E4942) {
+        bin = buffer.slice(start, start + chunkLen);
+      }
+      offset = start + chunkLen;
+    }
+    return { gltf, bin };
+  }
+
+  let sceneState = null;
+  let rigMeta = null;
+  const liveState = {
+    angles: {},       // smoothed display angles (deg)
+    targetAngles: {}, // latest from Python
+    rpms: {},         // latest RPMs from Python
+    overrides: new Set(),
+    pose: { x: 0, z: 0, heading_deg: 0 },
+    targetPose: { x: 0, z: 0, heading_deg: 0 },
+  };
+  const tmpQ = new Float32Array(4);
+  const tmpQ2 = new Float32Array(4);
+
+  async function initScene() {
+    const [glbResp, rigResp] = await Promise.all([
+      fetch('/assets/robot.glb'),
+      fetch('/assets/robot_rig.json')
+    ]);
+    const [glbBuf, rig] = await Promise.all([glbResp.arrayBuffer(), rigResp.json()]);
+    rigMeta = rig;
+    document.getElementById('triVal').textContent = rig.total_triangles.toLocaleString();
+
+    const { gltf, bin } = parseGLB(glbBuf);
+
+    // Materials
+    const materials = (gltf.materials || []).map(m => {
+      const pbr = m.pbrMetallicRoughness || {};
+      const c = pbr.baseColorFactor || [0.8, 0.8, 0.8, 1.0];
+      return {
+        color: new Float32Array(c),
+        metallic: pbr.metallicFactor ?? 0.25,
+        roughness: pbr.roughnessFactor ?? 0.45,
+      };
+    });
+    if (materials.length === 0) {
+      materials.push({ color: new Float32Array([0.8, 0.8, 0.8, 1]), metallic: 0.2, roughness: 0.5 });
+    }
+
+    // Build GPU meshes
+    const meshes = (gltf.meshes || []).map(m => {
+      const prims = m.primitives.map(p => {
+        const pos = getAccessorArray(gltf, bin, p.attributes.POSITION);
+        const norm = p.attributes.NORMAL !== undefined
+          ? getAccessorArray(gltf, bin, p.attributes.NORMAL)
+          : new Float32Array(pos.length);
+        let idx = null;
+        let idxType = 0;
+        let count = pos.length / 3;
+        if (p.indices !== undefined) {
+          idx = getAccessorArray(gltf, bin, p.indices);
+          idxType = idx instanceof Uint32Array ? gl.UNSIGNED_INT
+            : idx instanceof Uint8Array ? gl.UNSIGNED_BYTE
+            : gl.UNSIGNED_SHORT;
+          count = idx.length;
+        }
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+
+        const vboPos = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, vboPos);
+        gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+
+        const vboNorm = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, vboNorm);
+        gl.bufferData(gl.ARRAY_BUFFER, norm, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(1);
+        gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+
+        if (idx) {
+          const ebo = gl.createBuffer();
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+        }
+        gl.bindVertexArray(null);
+        return {
+          vao,
+          count,
+          idxType,
+          mat: materials[p.material ?? 0],
+        };
+      });
+      return prims;
+    });
+
+    // Build Nodes
+    const nodes = (gltf.nodes || []).map((n, idx) => {
+      const t = new Float32Array(n.translation || [0, 0, 0]);
+      const q = new Float32Array(n.rotation || [0, 0, 0, 1]);
+      const s = new Float32Array(n.scale || [1, 1, 1]);
+      return {
+        index: idx,
+        name: n.name || `node_${idx}`,
+        children: n.children || [],
+        mesh: n.mesh !== undefined ? meshes[n.mesh] : null,
+        restT: t,
+        restQ: q,
+        restS: s,
+        curT: new Float32Array(t),
+        curQ: new Float32Array(q),
+        localMat: mat4Create(),
+        worldMat: mat4Create(),
+      };
+    });
+
+    const nameToNode = {};
+    for (const n of nodes) nameToNode[n.name] = n;
+    for (const name of Object.keys(rig.links)) {
+      liveState.angles[name] = 0;
+      liveState.targetAngles[name] = 0;
+      liveState.rpms[name] = 0;
+    }
+
+    const rootIndices = (gltf.scenes[gltf.scene || 0].nodes) || [0];
+    sceneState = { nodes, nameToNode, rootIndices };
+    document.getElementById('loading').style.display = 'none';
+    connectWS();
+    requestAnimationFrame(renderLoop);
+  }
+
+  // ---------------- Camera Orbit Controls ----------------
+  const cam = { yaw: 0.72, pitch: 0.42, dist: 0.85, target: [0.0, 0.14, 0.0] };
+  window.setCameraPreset = (preset) => {
+    if (preset === 'iso')    { cam.yaw = 0.72; cam.pitch = 0.42; cam.dist = 0.85; cam.target = [0, 0.14, 0]; }
+    if (preset === 'front')  { cam.yaw = 0.0;  cam.pitch = 0.18; cam.dist = 0.85; cam.target = [0, 0.14, 0]; }
+    if (preset === 'side')   { cam.yaw = 1.57; cam.pitch = 0.15; cam.dist = 0.85; cam.target = [0, 0.14, 0]; }
+    if (preset === 'top')    { cam.yaw = 0.0;  cam.pitch = 1.48; cam.dist = 0.90; cam.target = [0, 0.10, 0]; }
+    if (preset === 'turret') { cam.yaw = 0.65; cam.pitch = 0.35; cam.dist = 0.52; cam.target = [0, 0.24, 0]; }
+  };
+
+  let dragMode = 0, lastX = 0, lastY = 0;
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('mousedown', e => {
+    dragMode = e.button === 2 || e.shiftKey ? 2 : 1;
+    lastX = e.clientX; lastY = e.clientY;
+  });
+  window.addEventListener('mouseup', () => { dragMode = 0; });
+  window.addEventListener('mousemove', e => {
+    if (!dragMode) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    if (dragMode === 1) {
+      cam.yaw -= dx * 0.007;
+      cam.pitch = Math.max(-0.15, Math.min(1.52, cam.pitch + dy * 0.007));
+    } else {
+      const panScale = cam.dist * 0.0014;
+      const cx = Math.cos(cam.yaw), sx = Math.sin(cam.yaw);
+      cam.target[0] -= cx * dx * panScale;
+      cam.target[2] += sx * dx * panScale;
+      cam.target[1] += dy * panScale;
+    }
+  });
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    cam.dist = Math.max(0.28, Math.min(4.0, cam.dist * (1 + e.deltaY * 0.001)));
+  }, { passive: false });
+
+  // ---------------- WebSocket + UI Sync ----------------
+  let ws = null;
+  let wsConnected = false;
+  const wsDot = document.getElementById('wsDot');
+  const wsText = document.getElementById('wsText');
+
+  function setStatus(connected) {
+    wsConnected = connected;
+    wsDot.className = 'dot' + (connected ? ' live' : '');
+    wsText.textContent = connected ? 'LIVE PYTHON' : 'STANDALONE';
+  }
+
+  function applyServerState(data) {
+    if (!data) return;
+    if (data.angles_deg) {
+      for (const [k, v] of Object.entries(data.angles_deg)) {
+        liveState.targetAngles[k] = v;
+      }
+    }
+    if (data.rpms) {
+      for (const k of Object.keys(liveState.rpms)) {
+        liveState.rpms[k] = data.rpms[k] || 0;
+      }
+    }
+    if (Array.isArray(data.overrides)) {
+      liveState.overrides = new Set(data.overrides);
+    }
+    if (data.pose) {
+      liveState.targetPose = data.pose;
+    }
+    if (data.targets) {
+      updateHUD(data.targets);
+    }
+  }
+
+  function updateHUD(t) {
+    const syncSlider = (id, labelId, val, fmt) => {
+      const el = document.getElementById(id);
+      if (document.activeElement !== el) el.value = val;
+      document.getElementById(labelId).textContent = fmt(val);
+    };
+    syncSlider('sl-turret', 'val-turret', t.turret_deg ?? 0, v => `${(+v).toFixed(1)}°`);
+    syncSlider('sl-shooter', 'val-shooter', t.shooter_rpm ?? 0, v => `${Math.round(+v)} RPM`);
+    syncSlider('sl-hood', 'val-hood', t.hood_deg ?? 0, v => `${(+v).toFixed(1)}°`);
+    syncSlider('sl-intake', 'val-intake', t.intake_rpm ?? 0, v => `${Math.round(+v)} RPM`);
+    syncSlider('sl-flower', 'val-flower', t.flower_deg ?? 0, v => `${(+v).toFixed(1)}°`);
+    syncSlider('sl-stopper', 'val-stopper', t.stopper_deg ?? 0, v => `${(+v).toFixed(1)}°`);
+    const avgDrive = ((t.wheel_fl_rpm ?? 0) + (t.wheel_fr_rpm ?? 0)) * 0.5;
+    syncSlider('sl-drive', 'val-drive', avgDrive, v => `${Math.round(+v)} RPM`);
+    document.getElementById('poseVal').textContent =
+      `${liveState.pose.x.toFixed(2)}, ${liveState.pose.z.toFixed(2)} m · ${Math.round(liveState.pose.heading_deg)}°`;
+  }
+
+  window.sendCmd = (cmd, args) => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ cmd, args }));
+    } else {
+      fetch('/api/command', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cmd, args })
+      }).catch(() => {});
+    }
+  };
+
+  // Bind HUD sliders
+  document.getElementById('sl-turret').oninput = e => sendCmd('turn_turret', { angle: +e.target.value });
+  document.getElementById('sl-shooter').oninput = e => sendCmd('spin_shooter', { rpm: +e.target.value });
+  document.getElementById('sl-hood').oninput = e => sendCmd('set_hood', { angle: +e.target.value });
+  document.getElementById('sl-intake').oninput = e => sendCmd('spin_intake', { rpm: +e.target.value });
+  document.getElementById('sl-flower').oninput = e => sendCmd('set_flower', { angle: +e.target.value });
+  document.getElementById('sl-stopper').oninput = e => sendCmd('set_stopper', { value: +e.target.value });
+  document.getElementById('sl-drive').oninput = e => {
+    const norm = (+e.target.value) / 350.0;
+    sendCmd('drive', { forward: norm, max_rpm: 350 });
+  };
+
+  function connectWS() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${proto}//${location.host}/ws`);
+    ws.onopen = () => setStatus(true);
+    ws.onmessage = ev => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'state') applyServerState(msg.data);
+      } catch (_) {}
+    };
+    ws.onclose = () => {
+      setStatus(false);
+      setTimeout(connectWS, 1500);
+    };
+    ws.onerror = () => { try { ws.close(); } catch (_) {} };
+  }
+
+  // ---------------- 60 FPS Render & Interpolation Loop ----------------
+  const projMat = mat4Create();
+  const viewMat = mat4Create();
+  const vpMat = mat4Create();
+  const mvpMat = mat4Create();
+  const eyePos = new Float32Array(3);
+  const rootAxisY = [0, 1, 0];
+
+  let lastTime = performance.now();
+  let fpsAccum = 0, fpsFrames = 0;
+
+  function updateNodeHierarchy(nodeIdx, parentWorldMat) {
+    const node = sceneState.nodes[nodeIdx];
+    mat4FromTRS(node.localMat, node.curT, node.curQ, node.restS);
+    if (parentWorldMat) {
+      mat4Mul(node.worldMat, parentWorldMat, node.localMat);
+    } else {
+      node.worldMat.set(node.localMat);
+    }
+    for (let i = 0; i < node.children.length; i++) {
+      updateNodeHierarchy(node.children[i], node.worldMat);
+    }
+  }
+
+  function renderLoop(now) {
+    requestAnimationFrame(renderLoop);
+    if (document.hidden || !sceneState) return;
+
+    const dt = Math.min(0.05, (now - lastTime) * 0.001);
+    lastTime = now;
+
+    // FPS counter
+    fpsAccum += dt;
+    fpsFrames += 1;
+    if (fpsAccum >= 0.4) {
+      document.getElementById('fpsVal').textContent = Math.round(fpsFrames / fpsAccum);
+      fpsAccum = 0;
+      fpsFrames = 0;
+    }
+
+    // Resize canvas cleanly to devicePixelRatio (capped at 2 for crisp low-CPU rendering)
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.floor(canvas.clientWidth * dpr);
+    const h = Math.floor(canvas.clientHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+
+    // Smooth joint interpolation & Nyquist-safe visual spin for high-RPM shafts
+    const blend = 1.0 - Math.exp(-26.0 * dt);
+    const links = rigMeta.links;
+    for (const [name, meta] of Object.entries(links)) {
+      if (meta.coupled_to) continue;
+      if (meta.unit === 'rpm') {
+        const rpm = liveState.rpms[name] || 0;
+        // Clamp visual spin rate at 480 RPM (~8 rev/s) to avoid 60Hz wagon-wheel aliasing
+        const visRpm = Math.max(-480, Math.min(480, rpm));
+        liveState.angles[name] = (liveState.angles[name] + visRpm * 6.0 * dt) % 36000.0;
+      } else {
+        const cur = liveState.angles[name] || 0;
+        const tgt = liveState.targetAngles[name] || 0;
+        liveState.angles[name] = cur + (tgt - cur) * blend;
+      }
+    }
+    for (const [name, meta] of Object.entries(links)) {
+      if (meta.coupled_to) {
+        if (liveState.overrides.has(name)) {
+          const rpm = liveState.rpms[name] || 0;
+          if (Math.abs(rpm) > 0.01) {
+            const visRpm = Math.max(-480, Math.min(480, rpm));
+            liveState.angles[name] = (liveState.angles[name] + visRpm * 6.0 * dt) % 36000.0;
+          } else {
+            const cur = liveState.angles[name] || 0;
+            const tgt = liveState.targetAngles[name] || 0;
+            liveState.angles[name] = cur + (tgt - cur) * blend;
+          }
+        } else {
+          liveState.angles[name] = (liveState.angles[meta.coupled_to] || 0) * meta.ratio;
+        }
+      }
+      const node = sceneState.nameToNode[meta.node];
+      if (node) {
+        const rad = (liveState.angles[name] || 0) * (Math.PI / 180.0);
+        quatAxisAngle(tmpQ, meta.axis, rad);
+        quatMul(node.curQ, node.restQ, tmpQ);
+      }
+    }
+
+    // Robot root pose
+    liveState.pose.x += (liveState.targetPose.x - liveState.pose.x) * blend;
+    liveState.pose.z += (liveState.targetPose.z - liveState.pose.z) * blend;
+    liveState.pose.heading_deg += (liveState.targetPose.heading_deg - liveState.pose.heading_deg) * blend;
+    const rootNode = sceneState.nameToNode[rigMeta.root_node];
+    if (rootNode) {
+      rootNode.curT[0] = liveState.pose.x;
+      rootNode.curT[2] = liveState.pose.z;
+      quatAxisAngle(tmpQ2, rootAxisY, liveState.pose.heading_deg * (Math.PI / 180.0));
+      quatMul(rootNode.curQ, rootNode.restQ, tmpQ2);
+    }
+
+    // Update matrices
+    for (const r of sceneState.rootIndices) {
+      updateNodeHierarchy(r, null);
+    }
+
+    // Camera matrices
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+    eyePos[0] = cam.target[0] + cam.dist * cp * sy;
+    eyePos[1] = cam.target[1] + cam.dist * sp;
+    eyePos[2] = cam.target[2] + cam.dist * cp * cy;
+    mat4Perspective(projMat, 0.72, w / Math.max(1, h), 0.02, 50.0);
+    mat4LookAt(viewMat, eyePos, cam.target, [0, 1, 0]);
+    mat4Mul(vpMat, projMat, viewMat);
+
+    // Draw
+    gl.viewport(0, 0, w, h);
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.clearColor(0.055, 0.075, 0.105, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    // 1. Floor grid
+    gl.useProgram(progGrid);
+    gl.uniformMatrix4fv(gl.getUniformLocation(progGrid, 'uVP'), false, vpMat);
+    gl.uniform4f(gl.getUniformLocation(progGrid, 'uColor'), 0.25, 0.32, 0.42, 0.55);
+    gl.bindVertexArray(gridVAO);
+    gl.drawArrays(gl.LINES, 0, gridCount);
+
+    // 2. Robot meshes
+    gl.useProgram(progMesh);
+    const uMVP = gl.getUniformLocation(progMesh, 'uMVP');
+    const uModel = gl.getUniformLocation(progMesh, 'uModel');
+    const uBaseColor = gl.getUniformLocation(progMesh, 'uBaseColor');
+    const uMetallic = gl.getUniformLocation(progMesh, 'uMetallic');
+    const uRoughness = gl.getUniformLocation(progMesh, 'uRoughness');
+    const uEye = gl.getUniformLocation(progMesh, 'uEye');
+    gl.uniform3fv(uEye, eyePos);
+
+    for (let i = 0; i < sceneState.nodes.length; i++) {
+      const node = sceneState.nodes[i];
+      if (!node.mesh) continue;
+      mat4Mul(mvpMat, vpMat, node.worldMat);
+      gl.uniformMatrix4fv(uMVP, false, mvpMat);
+      gl.uniformMatrix4fv(uModel, false, node.worldMat);
+      for (let p = 0; p < node.mesh.length; p++) {
+        const prim = node.mesh[p];
+        gl.uniform4fv(uBaseColor, prim.mat.color);
+        gl.uniform1f(uMetallic, prim.mat.metallic);
+        gl.uniform1f(uRoughness, prim.mat.roughness);
+        gl.bindVertexArray(prim.vao);
+        if (prim.idxType) {
+          gl.drawElements(gl.TRIANGLES, prim.count, prim.idxType, 0);
+        } else {
+          gl.drawArrays(gl.TRIANGLES, 0, prim.count);
+        }
+      }
+    }
+    gl.bindVertexArray(null);
+  }
+
+  initScene().catch(err => {
+    document.getElementById('loading').textContent = 'Error loading robot: ' + err.message;
+    console.error(err);
+  });
+})();
+</script>
+</body>
+</html>
