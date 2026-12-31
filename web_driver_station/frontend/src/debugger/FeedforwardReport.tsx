@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ProportionalTuner } from "./ProportionalTuner";
 import { Plot } from "./Report";
 
 export type FeedforwardAnalysis = {
@@ -33,6 +34,12 @@ export function FeedforwardReport({ analysis: a }: { analysis: FeedforwardAnalys
     <div className="dbg-plots"><Plot title="Estimated voltage versus angular velocity" xLabel="rad/s" yLabel="Estimated V" series={series} />
       <Plot title="Speed during acquisition" xLabel="Run time (s)" yLabel="rad/s"
         series={[{ label: "Measured", points: a.timeline.map(r => [r.time, r.speed]) }]} /></div>
+    <ProportionalTuner
+      ks={a.fit?.ks ?? a.ks}
+      kv={a.fit?.kv ?? null}
+      referenceVoltage={a.referenceVoltage}
+      maxMeasuredSpeed={max}
+    />
     {gain && <section><h3>NextMotor gains at {a.referenceVoltage} V reference</h3>
       <label>Velocity setpoint unit <select value={unit} onChange={e => { setUnit(e.target.value); setCopyState(""); }}>
         {Object.entries(a.nextMotorGains).map(([key, g]) => <option key={key} value={key}>{g.unit}</option>)}
