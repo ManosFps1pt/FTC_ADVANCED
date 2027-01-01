@@ -244,6 +244,8 @@ def main() -> None:
     parser.add_argument("--preset", default="fast", help="ffmpeg x264 preset (ultrafast, superfast, veryfast, fast, medium)")
     parser.add_argument("--crf", type=int, default=20, help="x264 CRF quality (lower = better, default 20)")
     parser.add_argument("--no-overlay", action="store_true", help="Skip HUD overlays and only trim/re-encode")
+    parser.add_argument("--camera", help="Camera JSON saved from the replay field view")
+    parser.add_argument("--no-field", action="store_true", help="Omit the 3D localization overlay")
     args = parser.parse_args()
 
     video_path = Path(args.video)
@@ -322,6 +324,14 @@ def main() -> None:
         gp_times.append((int(rt) - t0_ns) / 1e9)
         gp_list.append(g)
 
+    if __package__:
+        from .field_scene import FieldScene, camera_settings, interpolate_pose
+    else:
+        from field_scene import FieldScene, camera_settings, interpolate_pose
+    signals = (bundle.get("catalog") or {}).get("signals") or []
+    pose_signal = next((s["id"] for s in signals if s.get("valueType") == "pose2d" and s.get("role") == "measured"), None)
+    scene = FieldScene(camera_settings(args.camera)) if pose_signal and not args.no_overlay and not args.no_field else None
+
     metadata = bundle.get("metadata") or {}
     session = bundle.get("session") or {}
     title = str(metadata.get("title") or "")
@@ -387,6 +397,18 @@ def main() -> None:
                     gp = gp_list[idx]
 
             _draw_hud(frame, max(0.0, t_rec), title, opmode, snap, gp, scale)
+            if scene is not None:
+                pose = interpolate_pose(snap_times, snap_list, pose_signal, t_rec)
+                if pose is not None:
+                    field = scene.render(pose)
+                    # Match the browser export's lower-right field inset.
+                    h, w = frame.shape[:2]
+                    fw = max(1, int(w * 464 / 1920))
+                    fh = max(1, int(fw * 340 / 480))
+                    x = max(0, w - fw - int(w * 30 / 1920))
+                    y = max(0, h - fh - int(h * 45 / 1080))
+                    if x + fw <= w and y + fh <= h:
+                        frame[y:y+fh, x:x+fw] = cv2.resize(field, (fw, fh), interpolation=cv2.INTER_AREA)
             proc.stdin.write(frame.tobytes())
             rendered += 1
 

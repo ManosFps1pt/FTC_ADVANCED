@@ -41,6 +41,11 @@ def run_demo(
                 if duration is not None and elapsed >= duration:
                     break
 
+                if manual:
+                    # The server and ticker handle controls independently.
+                    time.sleep(min(0.5, max(0.0, duration - elapsed)) if duration is not None else 0.5)
+                    continue
+
                 # Let manual slider controls take over without fighting the demo loop
                 user_active = (now - robot.last_remote_command_at) < 5.0
                 if not manual and not user_active:

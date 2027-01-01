@@ -12,6 +12,12 @@ from typing import Any
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 DEFAULT_RIG_PATH = ASSETS_DIR / "robot_rig.json"
 
+# FTC field coordinate system (from official BIOBUZZ field diagram)
+FIELD_SIZE_IN: float = 141.5
+FIELD_HALF_IN: float = FIELD_SIZE_IN * 0.5  # 70.75 in
+IN_TO_M: float = 0.0254
+DEFAULT_TURRET_OFFSET_DEG: float = -120.0
+
 # Role -> canonical primary node name in robot_rig.json
 ROLE_TO_NODE: dict[str, str] = {
     "turret": "Turret_Pivot",
@@ -60,11 +66,19 @@ class LinkMeta:
 
 @dataclass(slots=True)
 class Pose2D:
-    """Robot chassis pose on the virtual floor (glTF XZ plane, heading around +Y)."""
+    """Robot chassis pose on the FTC field (inches, CCW heading where 0 deg = +X, 90 deg = +Y)."""
 
-    x: float = 0.0
-    z: float = 0.0
+    x: float = FIELD_HALF_IN
+    y: float = FIELD_HALF_IN
     heading_deg: float = 0.0
+
+    @property
+    def gltf_x(self) -> float:
+        return (self.x - FIELD_HALF_IN) * IN_TO_M
+
+    @property
+    def gltf_z(self) -> float:
+        return -(self.y - FIELD_HALF_IN) * IN_TO_M
 
 
 @dataclass
@@ -75,6 +89,7 @@ class RobotKinematics:
     """
 
     rig_path: Path = DEFAULT_RIG_PATH
+    turret_offset_deg: float = DEFAULT_TURRET_OFFSET_DEG
     links: dict[str, LinkMeta] = field(init=False)
     angles_deg: dict[str, float] = field(init=False)
     target_angles_deg: dict[str, float] = field(init=False)
@@ -84,7 +99,7 @@ class RobotKinematics:
     pose: Pose2D = field(default_factory=Pose2D, init=False)
     move_chassis_from_drive: bool = field(default=False, init=False)
     _drive_vx: float = field(default=0.0, init=False)
-    _drive_vz: float = field(default=0.0, init=False)
+    _drive_vy: float = field(default=0.0, init=False)
     _drive_omega_deg_s: float = field(default=0.0, init=False)
 
     def __post_init__(self) -> None:
@@ -204,19 +219,29 @@ class RobotKinematics:
         self.set_velocity_joint("Mecanum_BR", br_rpm, immediate=immediate)
         self.move_chassis_from_drive = move_chassis
         if move_chassis:
-            # Visual chassis velocity (~1.4 m/s max forward, ~180 deg/s max turn)
-            self._drive_vz = -float(forward) * 1.4
-            self._drive_vx = float(strafe) * 1.2
-            self._drive_omega_deg_s = -float(turn) * 180.0
+            # Visual chassis velocity in inches/s (~55 in/s max forward, ~180 deg/s max turn)
+            self._drive_vx = float(forward) * 55.0
+            self._drive_vy = float(strafe) * 48.0
+            self._drive_omega_deg_s = float(turn) * 180.0
         else:
-            self._drive_vx = self._drive_vz = self._drive_omega_deg_s = 0.0
+            self._drive_vx = self._drive_vy = self._drive_omega_deg_s = 0.0
         return fl_rpm, fr_rpm, bl_rpm, br_rpm
 
-    def set_pose(self, x: float = 0.0, z: float = 0.0, heading_deg: float = 0.0) -> None:
-        """Set virtual chassis position (meters) and heading (degrees)."""
-        self.pose.x = float(x)
-        self.pose.z = float(z)
-        self.pose.heading_deg = float(heading_deg)
+    def set_pose(
+        self,
+        x: float = FIELD_HALF_IN,
+        y: float = FIELD_HALF_IN,
+        heading_deg: float = 0.0,
+    ) -> None:
+        """Set virtual chassis position in field inches [0, 141.5] and CCW heading (deg)."""
+        self.pose.x = max(0.0, min(FIELD_SIZE_IN, float(x)))
+        self.pose.y = max(0.0, min(FIELD_SIZE_IN, float(y)))
+        self.pose.heading_deg = float(heading_deg) % 360.0
+
+    def set_turret_offset(self, offset_deg: float) -> float:
+        """Update the turret zero-angle mounting offset hyperparameter (degrees)."""
+        self.turret_offset_deg = float(offset_deg)
+        return self.turret_offset_deg
 
     # ------------------------------------------------------------------
     # Generic / low-level per-link commands (for ALL 31 motion links)
@@ -309,8 +334,10 @@ class RobotKinematics:
             fl, fr, bl, br = packet["wheels_rpm"]
             self.spin_wheels(fl, fr, bl, br, immediate=immediate)
         if "pose" in packet:
-            x, z, h = packet["pose"]
-            self.set_pose(x, z, h)
+            x, y, h = packet["pose"]
+            self.set_pose(x, y, h)
+        if "turret_offset_deg" in packet:
+            self.set_turret_offset(packet["turret_offset_deg"])
 
     def stop_all(self, *, immediate: bool = False) -> None:
         """Stop all spinning velocity links and drivetrain motion."""
@@ -320,7 +347,7 @@ class RobotKinematics:
                 if immediate:
                     self.rpms[node] = 0.0
         self.move_chassis_from_drive = False
-        self._drive_vx = self._drive_vz = self._drive_omega_deg_s = 0.0
+        self._drive_vx = self._drive_vy = self._drive_omega_deg_s = 0.0
 
     def reset(self, *, immediate: bool = False) -> None:
         """Return all joints to rest (0 deg, 0 RPM) and recenter chassis pose."""
@@ -331,7 +358,7 @@ class RobotKinematics:
             if immediate:
                 self.angles_deg[node] = 0.0
                 self.rpms[node] = 0.0
-        self.set_pose(0.0, 0.0, 0.0)
+        self.set_pose(FIELD_HALF_IN, FIELD_HALF_IN, 0.0)
         self._sync_coupled()
 
     # ------------------------------------------------------------------
@@ -395,19 +422,20 @@ class RobotKinematics:
                 self.rpms[node] = rpm
                 self.angles_deg[node] = (self.angles_deg[node] + rpm * 6.0 * dt) % 36000.0
 
-        # 5. Optional chassis odometry
+        # 5. Optional chassis odometry in FTC field inches (0 deg = +X, 90 deg = +Y, CCW)
         if self.move_chassis_from_drive:
             rad = math.radians(self.pose.heading_deg)
             cos_h, sin_h = math.cos(rad), math.sin(rad)
-            vx_world = self._drive_vx * cos_h + self._drive_vz * sin_h
-            vz_world = -self._drive_vx * sin_h + self._drive_vz * cos_h
-            self.pose.x += vx_world * dt
-            self.pose.z += vz_world * dt
+            vx_world = self._drive_vx * cos_h - self._drive_vy * sin_h
+            vy_world = self._drive_vx * sin_h + self._drive_vy * cos_h
+            self.pose.x = max(0.0, min(FIELD_SIZE_IN, self.pose.x + vx_world * dt))
+            self.pose.y = max(0.0, min(FIELD_SIZE_IN, self.pose.y + vy_world * dt))
             self.pose.heading_deg = (self.pose.heading_deg + self._drive_omega_deg_s * dt) % 360.0
 
     def snapshot(self) -> dict[str, Any]:
         """Return a compact JSON-serializable state snapshot."""
         return {
+            "turret_offset_deg": round(self.turret_offset_deg, 3),
             "targets": {
                 "turret_deg": round(self.target_angles_deg["Turret_Pivot"], 3),
                 "hood_deg": round(self.target_angles_deg["Hood_Pivot"], 3),
@@ -428,8 +456,10 @@ class RobotKinematics:
             },
             "overrides": list(self.overrides.keys()),
             "pose": {
-                "x": round(self.pose.x, 4),
-                "z": round(self.pose.z, 4),
+                "x": round(self.pose.x, 3),
+                "y": round(self.pose.y, 3),
                 "heading_deg": round(self.pose.heading_deg, 3),
+                "gltf_x": round(self.pose.gltf_x, 5),
+                "gltf_z": round(self.pose.gltf_z, 5),
             },
         }

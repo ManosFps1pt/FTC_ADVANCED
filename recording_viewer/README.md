@@ -126,3 +126,42 @@ Oracle instance after deployment:
 ```bash
 bash /opt/ftc-recording-viewer/recording_viewer/deploy/enable_ip_https.sh 80.225.93.186
 ```
+
+## 3D localization replay
+
+Console and video view share the same orbit camera. Drag with the left mouse
+button to orbit, use Shift-drag to pan, and scroll to zoom. Reset view restores
+the default camera. Settings persist in the browser. The video view's MP4
+export renders the field using the selected camera and interpolated poses.
+Encoding runs in the browser and requires WebCodecs and WebGL, such as in
+current Chrome or Edge.
+
+Open **Local replay** in the recording library to load an Oracle bundle JSON
+and its original MP4 directly from disk. Enter the video delay in seconds,
+using the saved synchronization delay where applicable. These files stay in
+the browser. A recording must contain a measured `pose2d` in the
+`field-144in-xy-ccw` frame (or the legacy Pedro convention with no frame
+declared). Recordings without a pose cannot show robot motion.
+
+Position and heading are interpolated between adjacent samples, with heading
+taking the shortest angular path. Gaps longer than 0.5 seconds are not
+interpolated. The last pose is held for at most 0.25 seconds.
+
+Use **Save camera** in console view to download the camera settings for
+standalone rendering. The local renderer accepts the same file.
+
+```powershell
+.\.venv-web\Scripts\python.exe local_renderer/render_video.py video.mp4 bundle.json --camera field-camera.json
+```
+
+The field meshes live in `frontend/public/replay-scene`. They can be rebuilt
+from the field GLB with `robot_live_animation/build_replay_scene.py` using
+NumPy. The robot uses the real robot GLB, simplified to 53,383 triangles.
+Rebuild it with `robot_live_animation/build_replay_robot.py` using NumPy. Its front is aligned with the pose heading.
+
+Video view **Overlays** includes panel opacity and robot animation settings.
+The viewer automatically matches recorded joint signals and interpolates them.
+Use the signal selectors to override a match. Missing signals leave the joint
+at rest. Wheel, intake and shooter rotations use visually limited speeds.
+The current overlay layout was backed up in
+`backups/overlay-before-layout-20261231-191624.zip` before these changes.

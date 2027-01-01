@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { TheaterExportOptions } from "./theater-export";
+import { exportTheater, type TheaterExportOptions } from "./theater-export";
 import { ORIGINAL_QUALITY, type VideoQualityState } from "./ReplayVideo";
+import { HomeLogo } from "./HomeLogo";
 
 const OVERLAYS = { lights: "RGB lights", motors: "Motor telemetry", gamepads: "Gamepads", graphs: "Graphs", map: "Position map" };
 export type Overlay = keyof typeof OVERLAYS;
@@ -30,19 +31,28 @@ export function useReplayOverlays() {
   return { overlays, toggleOverlay };
 }
 
-export function TheaterHeader({ sessionId, title, overlays, toggleOverlay, tracePicker, onLeave, exportOptions, videoQuality }: {
+export function TheaterHeader({ sessionId, title, overlays, toggleOverlay, tracePicker, onLeave, exportOptions, videoQuality, robotSettings }: {
   sessionId: string | null;
   title: string;
   overlays: OverlaySettings;
   toggleOverlay: (key: Overlay) => void;
   tracePicker: ReactNode;
+  robotSettings: ReactNode;
   onLeave: () => void;
   exportOptions: TheaterExportOptions;
   videoQuality?: VideoQualityState | null;
 }) {
   const activeLabel = videoQuality?.levels.find(item => item.index === videoQuality.active)?.label;
+  const settings = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (event: PointerEvent) => {
+      if (settings.current?.open && !settings.current.contains(event.target as Node)) settings.current.open = false;
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, []);
   return <header className="theater-header">
-    <h1>{title}</h1>
+    <div className="theater-title"><HomeLogo /><h1>{title}</h1></div>
     <div className="theater-header-actions">
       {videoQuality && (videoQuality.levels.length > 0 || videoQuality.hlsReady) && <select className="theater-quality"
         aria-label="Stream quality" value={videoQuality.selected}
@@ -52,7 +62,7 @@ export function TheaterHeader({ sessionId, title, overlays, toggleOverlay, trace
         <option value={ORIGINAL_QUALITY}>Original</option>
       </select>}
       <TheaterExport sessionId={sessionId} options={exportOptions} />
-      <details className="theater-settings">
+      <details className="theater-settings" ref={settings}>
         <summary>Overlays</summary>
         <div className="theater-settings-panel">
           <fieldset><legend>Show on video</legend>
@@ -60,6 +70,7 @@ export function TheaterHeader({ sessionId, title, overlays, toggleOverlay, trace
               <input type="checkbox" checked={overlays[key]} onChange={() => toggleOverlay(key)} />{OVERLAYS[key]}
             </label>)}
           </fieldset>
+          {robotSettings}
           <fieldset><legend>Graph signals</legend>{tracePicker}</fieldset>
         </div>
       </details>
@@ -68,98 +79,47 @@ export function TheaterHeader({ sessionId, title, overlays, toggleOverlay, trace
   </header>;
 }
 
-type ExportStatus = {
-  status: "idle" | "running" | "done" | "error" | "cancelled";
-  progress: number | null;
-  error: string;
-  filename: string;
-  available: boolean;
-};
-
 function TheaterExport({ sessionId, options }: { sessionId: string | null; options: TheaterExportOptions }) {
-  const [state, setState] = useState<ExportStatus>({ status: "idle", progress: null, error: "", filename: "", available: false });
-
-  useEffect(() => {
-    if (!sessionId) return;
-    let active = true;
-    let timer: number | undefined;
-    const poll = async () => {
-      try {
-        const res = await fetch(`/api/recordings/${encodeURIComponent(sessionId)}/export`, { cache: "no-store" });
-        if (!res.ok) return;
-        const data = await res.json() as ExportStatus;
-        if (!active) return;
-        setState(data);
-        if (data.status === "running") {
-          timer = window.setTimeout(() => void poll(), 1000);
-        }
-      } catch {
-        // ignore transient poll errors
-      }
-    };
-    void poll();
-    return () => { active = false; if (timer) window.clearTimeout(timer); };
-  }, [sessionId]);
-
+  const [progress, setProgress] = useState<number | null>(null);
+  const [result, setResult] = useState<{ url: string; name: string } | null>(null);
+  const [error, setError] = useState("");
+  const controller = useRef<AbortController | null>(null);
+  const resultUrl = useRef<string | null>(null);
+  useEffect(() => () => {
+    controller.current?.abort();
+    if (resultUrl.current) URL.revokeObjectURL(resultUrl.current);
+  }, []);
   const startOrCancel = async () => {
+    if (controller.current) { controller.current.abort(); return; }
     if (!sessionId) return;
-    if (state.status === "running") {
-      const res = await fetch(`/api/recordings/${encodeURIComponent(sessionId)}/export/cancel`, { method: "POST" });
-      if (res.ok) setState(await res.json() as ExportStatus);
-      return;
-    }
-    const params = new URLSearchParams({
-      delay: String(Math.max(0, options.delay)),
-      duration: String(options.duration),
-      title: options.title,
-    });
-    const res = await fetch(`/api/recordings/${encodeURIComponent(sessionId)}/export?${params.toString()}`, { method: "POST" });
-    if (res.ok) {
-      const data = await res.json() as ExportStatus;
-      setState(data);
-      if (data.status === "running") {
-        const poll = async () => {
-          const r = await fetch(`/api/recordings/${encodeURIComponent(sessionId)}/export`, { cache: "no-store" });
-          if (!r.ok) return;
-          const d = await r.json() as ExportStatus;
-          setState(d);
-          if (d.status === "running") window.setTimeout(() => void poll(), 1000);
-        };
-        window.setTimeout(() => void poll(), 1000);
-      }
-    }
+    if (resultUrl.current) URL.revokeObjectURL(resultUrl.current);
+    resultUrl.current = null; setResult(null); setError(""); setProgress(0);
+    const abort = new AbortController(); controller.current = abort;
+    try {
+      const blob = await exportTheater(options, abort.signal, setProgress);
+      const url = URL.createObjectURL(blob); resultUrl.current = url;
+      setResult({ url, name: `${options.title.replace(/[<>:"/\\|?*]/g, "_") || "Replay"} - 3D replay.mp4` });
+    } catch (e) {
+      if (!abort.signal.aborted) setError(e instanceof Error ? e.message : "Video export failed.");
+    } finally { controller.current = null; setProgress(null); }
   };
-
-  const remove = async () => {
-    if (!sessionId) return;
-    const res = await fetch(`/api/recordings/${encodeURIComponent(sessionId)}/export`, { method: "DELETE" });
-    if (res.ok) setState(await res.json() as ExportStatus);
-  };
-
-  const downloadUrl = sessionId ? `/api/recordings/${encodeURIComponent(sessionId)}/export/download` : "#";
-
   return <div className="theater-export">
-    <button type="button" onClick={() => void startOrCancel()} aria-label={state.status === "running" ? "Cancel video export" : undefined}>
-      {state.status === "running" ? `Cancel · ${state.progress ?? 0}%` : "Export MP4"}
+    <button type="button" onClick={() => void startOrCancel()}>
+      {progress !== null ? `Cancel · ${progress}%` : "Export MP4"}
     </button>
-    {(state.available || state.error) && <div className="theater-export-result" role={state.error ? "alert" : "status"}>
-      {state.error || (state.available && <>
-        <a href={downloadUrl} download={state.filename || "export.mp4"}>Download MP4</a>
-        {" "}
-        <button type="button" onClick={() => void remove()}>Delete</button>
-      </>)}
+    {(result || error) && <div className="theater-export-result" role={error ? "alert" : "status"}>
+      {error || (result && <a href={result.url} download={result.name}>Download MP4</a>)}
     </div>}
   </div>;
 }
 
-export function TheaterControls({ timeLabel, position, duration, playing, togglePlayback, seek, markerRail, scrubber }: {
+export function TheaterControls({ timeLabel, position, duration, playing, togglePlayback, seek, scrubber }: {
   timeLabel: string;
   position: number;
   duration: number;
   playing: boolean;
   togglePlayback: () => void;
   seek: (seconds: number) => void;
-  markerRail?: ReactNode;
   scrubber: ReactNode;
 }) {
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement));
@@ -170,9 +130,6 @@ export function TheaterControls({ timeLabel, position, duration, playing, toggle
   }, []);
 
   return <section className="theater-controls" aria-label="Video playback">
-    <input type="range" aria-label="Replay position" min={0} max={duration} step="0.001"
-      value={position} onChange={event => seek(Number(event.target.value))} />
-    {markerRail}
     {scrubber}
     <div className="theater-control-row">
       <button type="button" className="theater-play" onClick={togglePlayback}>{playing ? "Pause" : "Play"}</button>

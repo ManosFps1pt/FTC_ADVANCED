@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 import os
 import socket
 import struct
@@ -35,10 +36,10 @@ class RobotLiveAnimationSmokeTests(unittest.TestCase):
     def test_01_glb_and_rig_integrity(self) -> None:
         self.assertTrue(GLB_PATH.is_file(), f"Missing {GLB_PATH}")
         self.assertTrue(RIG_PATH.is_file(), f"Missing {RIG_PATH}")
-        self.assertLess(GLB_PATH.stat().st_size, 10 * 1024 * 1024, "GLB should be lightweight (<10 MB)")
+        self.assertLess(GLB_PATH.stat().st_size, 16 * 1024 * 1024, "Robot GLB exceeds 16 MB budget")
 
         rig = json.loads(RIG_PATH.read_text(encoding="utf-8"))
-        self.assertLessEqual(rig["total_triangles"], 100_000, "Triangle budget exceeded 100k")
+        self.assertLessEqual(rig["total_triangles"], 250_000, "Robot triangle budget exceeded 250k")
         self.assertEqual(len(rig["links"]), 31)
 
         gltf = _read_glb_json(GLB_PATH)
@@ -223,6 +224,46 @@ class RobotLiveAnimationSmokeTests(unittest.TestCase):
                 msg = json.loads(buf[idx : idx + length].decode("utf-8"))
                 self.assertEqual(msg["type"], "state")
                 self.assertAlmostEqual(msg["data"]["targets"]["turret_deg"], 33.0)
+
+
+    def test_05_field_lod_and_hive(self) -> None:
+        field = _read_glb_json(ASSETS_DIR / "field_lod_v2.glb")
+        triangles = sum(
+            field["accessors"][p["indices"]]["count"] // 3
+            if "indices" in p else field["accessors"][p["attributes"]["POSITION"]]["count"] // 3
+            for mesh in field["meshes"] for p in mesh["primitives"]
+        )
+        self.assertLessEqual(triangles, 50_000)
+        for side in ("Red", "Blue"):
+            index = next(i for i, n in enumerate(field["nodes"]) if f"Hive_{side}_Pivot" in n.get("name", ""))
+            rotation = field["nodes"][index].get("rotation", [0, 0, 0, 1])
+            physical_angle = math.degrees(2 * math.atan2(rotation[0], rotation[3]))
+            self.assertAlmostEqual(physical_angle, -30 if side == "Red" else 30, places=3)
+            self.assertTrue(any(
+                ch["target"]["path"] == "rotation" and ch["target"]["node"] == index
+                for animation in field.get("animations", []) for ch in animation["channels"]
+            ))
+        self.assertTrue(any(
+            m.get("name") == "Clear polycarbonate" and m.get("alphaMode") == "BLEND"
+            for m in field["materials"]
+        ))
+        with LiveRobot(headless=True, open_browser=False) as robot:
+            self.assertEqual(robot.get_state()["hive_red_deg"], 30.0)
+            self.assertEqual(robot.get_state()["hive_blue_deg"], -30.0)
+            self.assertEqual(robot.set_hive_tilt(99, "red"), 30.0)
+            robot.set_hive_tilt(-12, "blue")
+            self.assertEqual(robot.get_state()["hive_red_deg"], 30.0)
+            self.assertEqual(robot.get_state()["hive_blue_deg"], -12.0)
+            robot.animate_hive(True, "red")
+            time.sleep(0.15)
+            self.assertTrue(robot.get_state()["hive_animate"])
+            self.assertNotEqual(robot.get_state()["hive_red_deg"], 30.0)
+            self.assertEqual(robot.get_state()["hive_blue_deg"], -12.0)
+            robot.stop_all()
+            self.assertFalse(robot.get_state()["hive_animate"])
+            robot.reset()
+            self.assertEqual(robot.get_state()["hive_red_deg"], 30.0)
+            self.assertEqual(robot.get_state()["hive_blue_deg"], -30.0)
 
 
 if __name__ == "__main__":

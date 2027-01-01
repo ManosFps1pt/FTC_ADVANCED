@@ -1,0 +1,99 @@
+/* Video view panels keep their text opaque while the backgrounds reveal video. */
+.replay-theater .theater-overlays { gap: .75rem; margin-block-end: .25rem; }
+.replay-theater .theater-left { width: clamp(11rem, 19vw, 21rem); }
+.replay-theater .theater-right { width: clamp(19rem, 34vw, 38rem); }
+.replay-theater .theater-overlays .panel {
+  background: rgb(9 19 31 / var(--overlay-alpha, .76));
+  border-color: rgb(99 132 164 / .4);
+}
+.replay-theater .theater-lights { width: min(100%, 12rem); }
+.replay-theater .theater-lights .rgb-light-card { padding: .3rem .4rem; gap: .4rem; }
+.replay-theater .theater-lights .rgb-light-card strong { font-size: .65rem; }
+.replay-theater .theater-gamepads { width: min(100%, 15rem); max-width: none; justify-self: start; }
+.replay-theater .theater-gamepads .controller { min-height: 0; }
+.replay-theater .theater-graphs { margin-block-start: auto; }
+.replay-theater .theater-motors { width: min(100%, 23rem); align-self: flex-end; padding: .25rem .4rem; }
+.replay-theater .theater-motors .motor-name-column { width: 43%; }
+.replay-theater .theater-motors th, .replay-theater .theater-motors td { padding: .16rem .12rem; }
+.replay-theater .theater-motors tbody th { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }
+.replay-theater .theater-right-bottom { display: block; width: 100%; margin-block-start: auto; }
+.replay-theater .replay-field-v2.theater-map { width: 100%; padding: .45rem; }
+.replay-theater .replay-field-v2.theater-map canvas {
+  width: 100%; max-width: min(100%, 56dvh); height: auto; aspect-ratio: 480 / 340; margin-inline: auto;
+}
+.replay-theater .theater-controls { gap: .18rem; padding: .3rem clamp(.7rem, 2vw, 1.5rem); }
+.replay-theater .theater-controls .replay-scrubber { margin: 0; padding: 0; border: 0; }
+.replay-theater .theater-controls .scrubber-viewport { min-height: 1.85rem; margin-top: .12rem; }
+.replay-theater .theater-controls .scrubber-ruler { height: 1.4rem; }
+.replay-theater .theater-controls .scrubber-tools small { display: none; }
+.replay-theater .theater-controls button { padding: .22rem .5rem; }
+.replay-theater .theater-controls .scrubber-tools button { width: 1.5rem; height: 1.3rem; padding: 0; }
+.replay-theater .theater-controls .marker-rail { min-height: 0; margin-block: 0; }
+.robot-bindings label, .theater-settings-panel fieldset label:has(input[type=range]) { display: grid; gap: .2rem; }
+.robot-bindings label:has(input[type=checkbox]) { display: flex; align-items: center; }
+.replay-theater .theater-lights .rgb-light-card { background: transparent; }
+.robot-bindings select { min-width: 0; width: 100%; background: #10243a; color: #e6edf7; border: 1px solid #365775; border-radius: .3rem; padding: .25rem; }
+.robot-bindings small { color: #a1bbd0; font-size: .7rem; }
+.console-robot-settings { margin-top: .7rem; padding: .6rem; }
+.console-robot-settings summary { cursor: pointer; }
+.console-robot-settings fieldset { margin-top: .5rem; }
+@media (max-width: 680px) {
+  .replay-theater .theater-left { width: 38%; }
+  .replay-theater .theater-right { width: 60%; }
+  .replay-theater .theater-motors { width: 100%; }
+}
+
+/* Apply the shared opacity to overlay surfaces, including nested controls. */
+.replay-theater {
+  --overlay-surface: rgb(9 19 31 / var(--overlay-alpha, .76));
+  --overlay-control: rgb(19 32 47 / var(--overlay-alpha, .76));
+}
+.replay-theater .theater-overlays .panel,
+.replay-theater .theater-graphs .empty,
+.replay-theater .theater-settings-panel,
+.replay-theater .theater-export-result,
+.replay-theater .robot-bindings select {
+  background: var(--overlay-surface);
+}
+.replay-theater .theater-header {
+  background: linear-gradient(180deg, rgb(4 8 15 / var(--overlay-alpha, .76)), transparent);
+}
+.replay-theater .theater-controls {
+  background: linear-gradient(0deg, rgb(8 16 28 / var(--overlay-alpha, .76)), transparent);
+}
+.replay-theater .theater-header button,
+.replay-theater .theater-settings summary,
+.replay-theater .theater-controls button,
+.replay-theater .theater-quality,
+.replay-theater .motor-page button,
+.replay-theater .theater-map button {
+  background: var(--overlay-control);
+}
+.replay-theater .theater-map canvas { opacity: var(--overlay-alpha, .76); }
+
+.replay-theater .theater-right { width: auto; max-width: 65vw; align-items: flex-end; }
+.replay-theater .theater-right-bottom { width: auto; margin-block-start: 0; }
+.replay-theater .theater-motors { margin-block-start: auto; }
+.replay-theater .theater-map { position: relative; max-width: 65vw; }
+.replay-theater .theater-map canvas { max-width: 100%; }
+.replay-theater .theater-map { --overlay-alpha: var(--alpha-field, .76); }
+.replay-theater .theater-motors { --overlay-alpha: var(--alpha-motors, .76); }
+.replay-theater .theater-lights { --overlay-alpha: var(--alpha-lights, .76); }
+.replay-theater .theater-gamepads { --overlay-alpha: var(--alpha-gamepads, .76); }
+.replay-theater .theater-graphs { --overlay-alpha: var(--alpha-graphs, .76); }
+.replay-theater .theater-header, .replay-theater .theater-controls { --overlay-alpha: var(--alpha-controls, .76); }
+.replay-theater .field-resize {
+  position: absolute; bottom: 0; left: 0; width: 1.15rem; height: 1.15rem;
+  padding: 0; border: 0; border-radius: 0; cursor: nesw-resize; touch-action: none;
+  background: linear-gradient(45deg, #80bce8 0 15%, transparent 16% 28%, #80bce8 29% 38%, transparent 39%);
+}
+.home-logo { display: inline-flex; flex: none; align-items: center; justify-content: center; border-radius: .35rem; }
+.home-logo img { display: block; width: 3.2rem; height: 2.4rem; object-fit: contain; border-radius: .3rem; }
+.home-logo:focus-visible { outline: 2px solid #6ac5ff; outline-offset: 3px; }
+.theater-title { display: flex; align-items: center; gap: .65rem; min-width: 0; }
+.theater-title h1 { margin: 0; }
+.playback-feedback {
+  position: absolute; z-index: 4; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  padding: .65rem 1rem; border-radius: 2rem; background: rgb(0 0 0 / .7);
+  color: white; font: 700 1rem system-ui; pointer-events: none;
+}

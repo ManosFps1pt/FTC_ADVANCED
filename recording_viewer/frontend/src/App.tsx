@@ -1,3 +1,10 @@
+import { buildRobotTracks, resolveBindings, robotAnglesAt } from "./robot-animation";
+import { RobotOverlaySettings, useRobotPreferences } from "./RobotOverlaySettings";
+import "./theater-compact.css";
+import { LocalReplayImport, LocalReplayVideo } from "./LocalReplay";
+import { FieldMap3D } from "./FieldMap3D";
+import { cameraFromStorage, interpolatePose, type FieldCamera } from "./field-scene";
+import "./replay-field-v2.css";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { DebuggerLibrary } from "./DebuggerLibrary";
 import { TheaterControls, TheaterHeader, useReplayOverlays, type Overlay } from "./ReplayTheater";
@@ -5,9 +12,10 @@ import { MarkerList, MarkerRail, ReplayScrubber, useReplayMarkers } from "./Repl
 import { ReplayVideo, type VideoQualityState } from "./ReplayVideo";
 import type { ReplayExportFrame } from "./theater-renderer";
 import { RecordingDetailsSummary, type RecordingMetadata } from "../../../web_driver_station/frontend/src/RecordingDetails";
+import { HomeLogo } from "./HomeLogo";
 
 type Device = { id: string; label: string; subsystem: string; deviceType: string };
-type Signal = { id: string; label: string; unit: string; valueType: string; role?: string; deviceId?: string; quantity?: string };
+type Signal = { id: string; label: string; unit: string; valueType: string; coordinateFrame?: string; role?: string; deviceId?: string; quantity?: string };
 type Catalog = { schemaRevision: number; devices?: Device[]; signals: Signal[] };
 type Snapshot = { sampleSequence: string; schemaRevision: number; robotTimeNs: string; highlighted?: boolean; highlightSource?: string | null; values: Record<string, unknown> };
 type Gamepad = Record<string, boolean | number>;
@@ -227,7 +235,7 @@ function exportFrameAt(recording: Recording, overlays: Record<Overlay, boolean>,
       points: graphFrames.map(sample => [(timeNs(sample) - cursor) / 1e9, numeric(sample.values[signal.id])]),
     })) : [],
     gamepads: gamepad ? [{ label: "Driver 1", values: gamepad.gamepad1 }, { label: "Driver 2", values: gamepad.gamepad2 }] : [],
-    position: overlays.map && selection.localization ? pose2dValue(snapshot?.values[selection.localization.id]) : null,
+    position: overlays.map ? interpolatePose(recording.snapshots, selection.localization?.id, cursor) : null,
   };
 }
 
@@ -292,27 +300,6 @@ function RgbLightPanel({ lights, snapshot }: { lights: Array<{ device: Device; s
   </section>;
 }
 
-function FieldMap({ signal, snapshot, compact = false }: { signal: Signal | undefined; snapshot: Snapshot | null; compact?: boolean }) {
-  const pose = signal && snapshot ? pose2dValue(snapshot.values[signal.id]) : null;
-  const headingDegrees = pose ? pose.headingRad * 180 / Math.PI : 0;
-  const grid = Array.from({ length: 7 }, (_, index) => index * 24);
-  const live = pose !== null;
-  return <section className={compact ? "field-map panel theater-map" : "field-map panel"}>
-    {compact ? <h2>Position map</h2> : <div className="field-map-heading"><div><p className="eyebrow">PedroPathing field</p><h2>Localization replay</h2></div><span className={live ? "field-map-live" : ""}>{live ? "POSE AT CURSOR" : signal ? "POSE UNAVAILABLE" : "WAITING"}</span></div>}
-    {!compact && signal && <p className="field-map-signal">{signal.label} · 0–144 in · +X → · +Y ↑ · heading CCW from +X</p>}
-    <div className="field-map-layout">
-      <svg className="field-map-canvas" viewBox={compact ? "-3 -3 150 150" : "-12 -8 164 164"} role="img" aria-label={live ? `Robot pose X ${pose.x.toFixed(1)}, Y ${pose.y.toFixed(1)}, heading ${headingDegrees.toFixed(0)} degrees` : "PedroPathing field waiting for a replay pose"}>
-        <rect className="field-map-boundary" x="0" y="0" width={PEDRO_FIELD_SIZE_INCHES} height={PEDRO_FIELD_SIZE_INCHES} />
-        <g className="field-map-grid">{grid.map((coordinate) => <line key={`vertical-${coordinate}`} x1={coordinate} x2={coordinate} y1="0" y2={PEDRO_FIELD_SIZE_INCHES} />)}{grid.map((coordinate) => <line key={`horizontal-${coordinate}`} x1="0" x2={PEDRO_FIELD_SIZE_INCHES} y1={coordinate} y2={coordinate} />)}</g>
-        {!compact && <g className="field-map-labels">{grid.map((coordinate) => <text key={`x-${coordinate}`} x={coordinate} y="153" textAnchor="middle">{coordinate}</text>)}{grid.map((coordinate) => <text key={`y-${coordinate}`} x="-3" y={PEDRO_FIELD_SIZE_INCHES - coordinate + 2} textAnchor="end">{coordinate}</text>)}<text x="72" y="161" textAnchor="middle">X (in)</text><text x="-10" y="72" textAnchor="middle" transform="rotate(-90 -10 72)">Y (in)</text></g>}
-        {pose && <g transform={`translate(0 ${PEDRO_FIELD_SIZE_INCHES}) scale(1 -1)`}><g transform={`translate(${pose.x} ${pose.y}) rotate(${headingDegrees})`}><rect className="field-map-robot" x={-ROBOT_BOX_SIZE_INCHES / 2} y={-ROBOT_BOX_SIZE_INCHES / 2} width={ROBOT_BOX_SIZE_INCHES} height={ROBOT_BOX_SIZE_INCHES} rx="1.5" /><path className="field-map-forward" d="M9 0 L2.5 3.5 L2.5 -3.5 Z" /></g></g>}
-      </svg>
-      {compact ? <p className="theater-map-coordinates">
-        {pose ? `X ${pose.x.toFixed(1)} · Y ${pose.y.toFixed(1)} · ${headingDegrees.toFixed(0)}°` : "Pose unavailable"}
-      </p> : <dl className="field-map-values"><div><dt>X</dt><dd>{pose ? `${pose.x.toFixed(2)} in` : "—"}</dd></div><div><dt>Y</dt><dd>{pose ? `${pose.y.toFixed(2)} in` : "—"}</dd></div><div><dt>Heading</dt><dd>{pose ? `${headingDegrees.toFixed(1)}°` : "—"}</dd></div><div><dt>Channel</dt><dd>{signal?.id ?? "Waiting"}</dd></div></dl>}
-    </div>
-  </section>;
-}
 
 function VideoUpload({ sessionId }: { sessionId: string }) {
   const [uploading, setUploading] = useState(false);
@@ -369,6 +356,42 @@ function RecordingApp() {
   const [library, setLibrary] = useState<LibraryRecording[] | null>(null);
   const [selectedRecordingId, setSelectedRecordingId] = useState(() => new URLSearchParams(window.location.search).get("recording"));
   const [recording, setRecording] = useState<Recording | null>(null);
+  const localUrl = useRef<string | null>(null);
+  const localPayload = useRef<{ bundle: unknown; video: File; delay: number } | null>(null);
+  const [localDelay, setLocalDelay] = useState(0);
+  useEffect(() => () => { if (localUrl.current) URL.revokeObjectURL(localUrl.current); }, []);
+  const openLocal = (raw: unknown, video: File, delay: number) => {
+    localPayload.current = { bundle: raw, video, delay };
+    if (localUrl.current) URL.revokeObjectURL(localUrl.current);
+    const url = URL.createObjectURL(video); localUrl.current = url;
+    const bundle = raw as Recording;
+    bundle.videoClips = [{ index: 0, name: video.name, url }];
+    bundle.gamepadFrames ??= []; bundle.incidents ??= []; bundle.debugMessages ??= [];
+    bundle.logFiles ??= []; bundle.invalidFrames ??= 0; bundle.gapCount ??= 0;
+    bundle.snapshotCount = bundle.snapshots.length;
+    const ordered = (a: { robotTimeNs: string }, b: { robotTimeNs: string }) => Number(a.robotTimeNs) - Number(b.robotTimeNs);
+    bundle.snapshots.sort(ordered); bundle.gamepadFrames.sort(ordered);
+    playhead.current = 0; setPlaybackSeconds(0); setPlaying(false);
+    setTheater(new URLSearchParams(window.location.search).get("view") === "video");
+    setLocalDelay(delay); setSelectedVideoIndex(0); setSyncedVideo({ url, delay });
+    setRecording(bundle); setSelectedRecordingId("local-bundle");
+  };
+  useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type === "ftc-local-ready" && localPayload.current && event.source instanceof Window) {
+        event.source.postMessage({ type: "ftc-local-replay", ...localPayload.current }, event.origin);
+      } else if (event.data?.type === "ftc-local-replay" && event.source === window.opener
+        && event.data.video instanceof File && Array.isArray(event.data.bundle?.snapshots)) {
+        openLocal(event.data.bundle, event.data.video, Number(event.data.delay) || 0);
+      }
+    };
+    window.addEventListener("message", receive);
+    if (new URLSearchParams(window.location.search).get("local-view") === "1" && window.opener) {
+      window.opener.postMessage({ type: "ftc-local-ready" }, window.location.origin);
+    }
+    return () => window.removeEventListener("message", receive);
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [playing, setPlaying] = useState(false);
@@ -379,8 +402,21 @@ function RecordingApp() {
   const [selectedVideoIndex, setSelectedVideoIndex] = useState(0);
   const [syncedVideo, setSyncedVideo] = useState<{ url: string; delay: number } | null>(null);
   const [videoQuality, setVideoQuality] = useState<VideoQualityState | null>(null);
-  const [theater, setTheater] = useState(false);
+  const [theater, setTheater] = useState(() => new URLSearchParams(window.location.search).get("view") === "video");
+  const [muted, setMuted] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const feedbackTimer = useRef<number | undefined>(undefined);
+  const [fieldCamera, setFieldCamera] = useState<FieldCamera>(cameraFromStorage);
+  useEffect(() => {
+    try { localStorage.setItem("ftc.replay.field-camera.v2", JSON.stringify(fieldCamera)); } catch { /* Optional storage. */ }
+  }, [fieldCamera]);
   const { overlays, toggleOverlay } = useReplayOverlays();
+  const { prefs: robotPrefs, setPrefs: setRobotPrefs } = useRobotPreferences();
+  const animationSignals = useMemo(() => recording?.catalog?.signals ?? [], [recording]);
+  const bindings = useMemo(() => resolveBindings(animationSignals, robotPrefs.bindings), [animationSignals, robotPrefs.bindings]);
+  const robotTracks = useMemo(() => recording && robotPrefs.enabled
+    ? buildRobotTracks(recording.snapshots, animationSignals, bindings) : {},
+    [recording, robotPrefs.enabled, animationSignals, bindings]);
   const markers = useReplayMarkers(selectedRecordingId);
 
   useEffect(() => {
@@ -393,6 +429,7 @@ function RecordingApp() {
     return () => request.abort();
   }, [selectedRecordingId, library]);
   useEffect(() => {
+    if (selectedRecordingId === "local-bundle") return;
     if (!selectedRecordingId) { setRecording(null); return; }
     const request = new AbortController();
     setError(null); setRecording(null);
@@ -413,6 +450,7 @@ function RecordingApp() {
   }, [selectedRecordingId]);
 
   const selectRecording = (id: string | null) => {
+    if (localUrl.current) { URL.revokeObjectURL(localUrl.current); localUrl.current = null; }
     setError(null);
     setPlaying(false);
     setVideoClockActive(false);
@@ -428,7 +466,7 @@ function RecordingApp() {
 
   const signals = useMemo(() => recording?.catalog?.signals.filter(signal => signal.valueType === "float64" || signal.valueType === "int64") ?? [], [recording]);
   const textSignals = useMemo(() => recording?.catalog?.signals.filter(signal => signal.valueType === "string" || signal.valueType === "enum") ?? [], [recording]);
-  const localizationSignal = useMemo(() => recording?.catalog?.signals.find(signal => signal.valueType === "pose2d" && signal.role === "measured"), [recording]);
+  const localizationSignal = useMemo(() => recording?.catalog?.signals.find(signal => signal.valueType === "pose2d" && signal.role === "measured" && (!signal.coordinateFrame || signal.coordinateFrame === "field-144in-xy-ccw")), [recording]);
   useEffect(() => setSelected(previous => previous.length ? previous.filter(id => signals.some(signal => signal.id === id)) : signals.slice(0, MAX_TRACES).map(signal => signal.id)), [signals]);
   const startNs = recording?.snapshots.length ? timeNs(recording.snapshots[0]) : 0;
   const endNs = recording?.snapshots.length ? timeNs(recording.snapshots.at(-1)!) : 0;
@@ -446,6 +484,32 @@ function RecordingApp() {
     if (!playing && playhead.current >= duration) seek(0);
     setPlaying(!playing);
   };
+  const notifyPlayback = (message: string) => {
+    setFeedback(message);
+    window.clearTimeout(feedbackTimer.current);
+    feedbackTimer.current = window.setTimeout(() => setFeedback(""), 850);
+  };
+  useEffect(() => () => window.clearTimeout(feedbackTimer.current), []);
+  const showTheater = theater && Boolean(recording?.videoClips[selectedVideoIndex]
+    && recording.videoClips[selectedVideoIndex].url === syncedVideo?.url);
+  useEffect(() => {
+    if (!showTheater) return;
+    const keydown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.repeat ||
+        target?.closest("input, textarea, select, [contenteditable=true], button, summary, a")) return;
+      if (event.code === "Space") {
+        event.preventDefault(); togglePlayback(); notifyPlayback(playing ? "❚❚ Paused" : "▶ Playing");
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault(); const forward = event.key === "ArrowRight";
+        seek(playhead.current + (forward ? 5 : -5)); notifyPlayback(forward ? "+5 seconds »" : "« −5 seconds");
+      } else if (event.key.toLowerCase() === "m") {
+        event.preventDefault(); setMuted(!muted); notifyPlayback(muted ? "Sound on" : "Muted");
+      }
+    };
+    window.addEventListener("keydown", keydown);
+    return () => window.removeEventListener("keydown", keydown);
+  }, [showTheater, playing, muted, duration]);
   useEffect(() => {
     if (!playing || !recording || videoClockActive) return;
     let previousFrame = performance.now();
@@ -468,11 +532,26 @@ function RecordingApp() {
   };
   const cursorNs = startNs + playbackSeconds * 1_000_000_000;
   const snapshot = recording?.snapshots[Math.max(0, snapshotBoundary(recording.snapshots, cursorNs, true) - 1)] ?? null;
+  const jointAngles = useMemo(() => robotAnglesAt(robotTracks, cursorNs), [robotTracks, cursorNs]);
+  const fieldPose = useMemo(() => recording
+    ? interpolatePose(recording.snapshots, localizationSignal?.id, cursorNs) : null,
+    [recording, localizationSignal, cursorNs]);
   const traceWindow = useMemo(() => recording ? snapshotsAround(recording.snapshots, cursorNs) : [], [recording, cursorNs]);
   const elapsed = playbackSeconds;
   const selectedVideo = recording?.videoClips[selectedVideoIndex] ?? null;
   const canEnterTheater = Boolean(selectedVideo && selectedVideo.url === syncedVideo?.url);
-  const showTheater = theater && canEnterTheater;
+  const openVideoTab = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", "video");
+    url.searchParams.set("t", String(playhead.current));
+    if (selectedRecordingId === "local-bundle") {
+      url.searchParams.delete("recording"); url.searchParams.set("local-view", "1");
+      window.open(url.toString(), "_blank");
+    } else {
+      url.searchParams.set("recording", selectedRecordingId!);
+      window.open(url.toString(), "_blank", "noopener");
+    }
+  };
   const gamepadFrame = useMemo(() => {
     if (!recording || !snapshot) return null;
     return gamepadAt(recording.gamepadFrames, timeNs(snapshot));
@@ -488,9 +567,11 @@ function RecordingApp() {
   const commandResponses = recording?.debugMessages.filter(message => message.type === "debug_command_response") ?? [];
   const toggle = (id: string) => setSelected(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]);
 
-  if (error) return <main className="error"><h1>Could not open recording</h1><pre>{error}</pre>{selectedRecordingId && <button onClick={() => selectRecording(null)}>Back to recordings</button>}</main>;
+  if (error && selectedRecordingId) return <main className="error"><h1>Could not open recording</h1><pre>{error}</pre>{selectedRecordingId && <button onClick={() => selectRecording(null)}>Back to recordings</button>}</main>;
   if (!selectedRecordingId) return <main className="library">
-    <header className="library-header"><p className="eyebrow">FTC replay library</p><h1>Recordings</h1><p>Select a recording to inspect its robot data, controls, and video.</p></header>
+    <header className="library-header"><HomeLogo /><p className="eyebrow">FTC replay library</p><h1>Recordings</h1><p>Select a recording to inspect its robot data, controls, and video.</p></header>
+    <LocalReplayImport onImport={openLocal} />
+    {error && <p role="status">Recording library unavailable. Local bundles can still be opened.</p>}
     {library === null ? <p className="loading">Loading recordings…</p> : library.length ? <section className="recording-grid">
       {library.map(item => <button className="recording-card panel" key={item.id} onClick={() => selectRecording(item.id)}>
         <span className="recording-card-top"><strong>{recordingDate(item.modifiedAtNs)}</strong><small>{item.videoFileCount ? "Video included" : "No video"}</small></span>
@@ -527,10 +608,14 @@ function RecordingApp() {
   </>;
   const lights = <RgbLightPanel lights={rgbLights} snapshot={snapshot} />;
 
-  return <main className={showTheater ? "replay-theater" : undefined}>
+  return <main className={showTheater ? "replay-theater" : undefined}
+    style={{ "--overlay-alpha": robotPrefs.opacity,
+      ...Object.fromEntries(["field", "motors", "lights", "gamepads", "graphs", "controls"].map(key =>
+        [`--alpha-${key}`, robotPrefs.opacities?.[key as keyof typeof robotPrefs.opacities] ?? robotPrefs.opacity])) } as CSSProperties}>
     {!showTheater && <>
     <header className="topbar panel">
       <div className="replay-heading">
+        <HomeLogo />
         <button className="back-button" onClick={() => selectRecording(null)}>← Recordings</button>
         <p className="eyebrow">Offline replay</p>
         <h1>{title}</h1>
@@ -539,7 +624,7 @@ function RecordingApp() {
         {recording.metadata?.description && <p className="replay-description">{recording.metadata.description}</p>}
       </div>
       <div className="replay-view-tools">
-        {canEnterTheater && <button type="button" onClick={() => setTheater(true)}>Video view</button>}
+        {canEnterTheater && <button type="button" onClick={openVideoTab}>Video view ↗</button>}
         <dl><div><dt>Snapshots</dt><dd>{recording.snapshotCount.toLocaleString()}</dd></div><div><dt>Duration</dt><dd>{formatTime(duration)}</dd></div><div><dt>Log files</dt><dd>{recording.logFiles.length}</dd></div><div><dt>Gaps</dt><dd>{recording.gapCount}</dd></div></dl>
       </div>
     </header>
@@ -553,7 +638,10 @@ function RecordingApp() {
         <div className="trace-column-heading"><p className="eyebrow">Telemetry Lab</p><strong>Traces · {traces.length} / {MAX_TRACES}</strong></div>
         {tracePicker}{graphs}
       </aside>}
-      {selectedVideo ? <ReplayVideo key={selectedVideo.url} clip={selectedVideo} playbackSeconds={playbackSeconds} muted={!showTheater}
+      {selectedRecordingId === "local-bundle" && selectedVideo
+        ? <LocalReplayVideo url={selectedVideo.url} delay={localDelay} seconds={playbackSeconds} playing={playing} seekVersion={playbackSeekVersion}
+          muted={!showTheater || muted} onTogglePlayback={showTheater ? togglePlayback : undefined} />
+        : selectedVideo ? <ReplayVideo key={selectedVideo.url} clip={selectedVideo} playbackSeconds={playbackSeconds} muted={!showTheater || muted}
         seekVersion={playbackSeekVersion}
         playing={playing} onSyncedClip={setSyncedVideo} onPlaybackTime={updateFromVideoClock}
         onVideoClockActive={setVideoClockActive} onQualityChange={setVideoQuality}
@@ -567,37 +655,44 @@ function RecordingApp() {
         <div className="video-heading"><strong>No video in this recording</strong></div>
         <div className="black-frame"><div>Add a video clip to this recording.</div><VideoUpload sessionId={selectedRecordingId} /></div>
       </section>}
-      {selectedVideo && !showTheater && <VideoUpload sessionId={selectedRecordingId} />}
+      {selectedVideo && !showTheater && selectedRecordingId !== "local-bundle" && <VideoUpload sessionId={selectedRecordingId} />}
       {showTheater && syncedVideo ? <>
         <TheaterHeader sessionId={selectedRecordingId} title={title} overlays={overlays} toggleOverlay={toggleOverlay} tracePicker={tracePicker}
           videoQuality={videoQuality}
-          exportOptions={{ ...syncedVideo, duration, title, frameAt: seconds => exportFrameAt(recording, overlays, {
+          robotSettings={<RobotOverlaySettings signals={animationSignals} resolved={bindings} prefs={robotPrefs} setPrefs={setRobotPrefs} />}
+          exportOptions={{ ...syncedVideo, duration, title, camera: fieldCamera, overlayOpacity: robotPrefs.opacity, opacities: robotPrefs.opacities, fieldWidth: robotPrefs.fieldWidth ?? .32, fieldEnabled: overlays.map && !!localizationSignal, frameAt: seconds => ({ ...exportFrameAt(recording, overlays, {
             lights: rgbLights, motors: motorDevices, graphs: traces, localization: localizationSignal,
-          }, startNs, duration, seconds) }}
+          }, startNs, duration, seconds), joints: robotAnglesAt(robotTracks, startNs + seconds * 1e9) }) }}
           onLeave={() => {
             if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
             setTheater(false);
+            const url = new URL(window.location.href); url.searchParams.delete("view"); window.history.replaceState({}, "", url);
           }} />
+        {feedback && <div className="playback-feedback" role="status" aria-live="polite">{feedback}</div>}
         <div className="theater-overlays">
           <div className="theater-rail theater-left">
             {overlays.lights && rgbLights.length > 0 && <div className="theater-lights">{lights}</div>}
+            {overlays.gamepads && recording.gamepadFrames.length > 0 && <div className="theater-gamepads">{gamepads}</div>}
             {overlays.graphs && signals.length > 0 && <div className="theater-graphs">{graphs}</div>}
           </div>
           <div className="theater-rail theater-right">
+            {overlays.map && localizationSignal && <div className="theater-right-bottom">
+              <FieldMap3D pose={fieldPose} angles={jointAngles} camera={fieldCamera} setCamera={setFieldCamera} channel={localizationSignal.id} compact
+                width={robotPrefs.fieldWidth ?? .32} setWidth={fieldWidth => setRobotPrefs({ ...robotPrefs, fieldWidth })} />
+            </div>}
             {overlays.motors && motorDevices.length > 0 &&
               <TheaterMotors devices={motorDevices} signals={recording.catalog?.signals ?? []} snapshot={snapshot} />}
-            <div className="theater-right-bottom">
-              {overlays.map && localizationSignal && <FieldMap signal={localizationSignal} snapshot={snapshot} compact />}
-              {overlays.gamepads && recording.gamepadFrames.length > 0 && <div className="theater-gamepads">{gamepads}</div>}
-            </div>
           </div>
         </div>
-        <TheaterControls timeLabel={`${formatTime(elapsed)} / ${formatTime(duration)}`} markerRail={markerRail} scrubber={scrubber}
+        <TheaterControls timeLabel={`${formatTime(elapsed)} / ${formatTime(duration)}`} scrubber={scrubber}
           position={elapsed} duration={duration} playing={playing} togglePlayback={togglePlayback} seek={seek} />
       </> : <aside className="instrument-column">{motorPanel}{gamepads}{lights}</aside>}
     </section>
     {!showTheater && <>
-    <FieldMap signal={localizationSignal} snapshot={snapshot} />
+    <details className="panel console-robot-settings"><summary>Robot animation settings</summary>
+      <RobotOverlaySettings signals={animationSignals} resolved={bindings} prefs={robotPrefs} setPrefs={setRobotPrefs} />
+    </details>
+    <FieldMap3D pose={fieldPose} angles={jointAngles} camera={fieldCamera} setCamera={setFieldCamera} channel={localizationSignal?.id} />
     {recording.incidents.length > 0 && <section className="replay-activity panel"><p className="eyebrow">Incident capture</p><div>{recording.incidents.map(incident => <button key={incident.id} onClick={() => { setPlaying(false); seek((Number(incident.startRobotTimeNs) - startNs) / 1_000_000_000); }}><strong>{incident.sources.map(source => source === "telemetry_lab" ? "Telemetry Lab" : "Control Hub").join(" + ")}</strong><small>Samples #{incident.firstSampleSequence}–#{incident.lastSampleSequence}</small></button>)}</div></section>}
     {commandResponses.length > 0 && <section className="replay-activity panel"><p className="eyebrow">Telemetry Lab command confirmations</p><div>{commandResponses.map((message, index) => <article key={`${message.robotTimeNs}-${index}`}><strong>{message.commandId ?? "Command"} · {message.result ?? "response"}</strong><small>{message.message ?? "Control Hub response recorded"}</small></article>)}</div></section>}
     {recording.invalidFrames > 0 && <p className="warning">Skipped {recording.invalidFrames} unsupported/corrupt frames while reading this recording.</p>}

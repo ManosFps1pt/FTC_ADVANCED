@@ -233,6 +233,12 @@ class LiveViewerServer:
                 self._send_file(writer, VIEWER_DIR / "index.html", "text/html; charset=utf-8")
             elif method == "GET" and route == "/assets/robot.glb":
                 self._send_file(writer, ASSETS_DIR / "robot.glb", "model/gltf-binary", cache=True)
+            elif method == "GET" and route == "/assets/field_lod_v2.glb":
+                self._send_file(writer, ASSETS_DIR / "field_lod_v2.glb", "model/gltf-binary", cache=True)
+            elif method == "GET" and route == "/assets/field_lod.glb":
+                self._send_file(writer, ASSETS_DIR / "field_lod.glb", "model/gltf-binary", cache=True)
+            elif method == "GET" and route == "/assets/field.glb":
+                self._send_file(writer, ASSETS_DIR / "field.glb", "model/gltf-binary", cache=True)
             elif method == "GET" and route == "/assets/robot_rig.json":
                 self._send_file(writer, ASSETS_DIR / "robot_rig.json", "application/json; charset=utf-8")
             elif method == "GET" and route == "/api/state":

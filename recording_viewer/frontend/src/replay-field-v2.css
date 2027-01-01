@@ -1,0 +1,14 @@
+.replay-field-v2 canvas { display: block; width: 100%; height: clamp(280px, 42vw, 560px); background: #0e141c; border-radius: 8px; cursor: grab; touch-action: none; }
+.replay-field-v2 canvas:active { cursor: grabbing; }
+.replay-field-v2 .field-map-heading { align-items: center; margin-bottom: .5rem; }
+.replay-field-v2 small { color: #94adc2; }
+.replay-field-v2.theater-map canvas { width: 100%; height: 190px; }
+.replay-field-v2.theater-map { min-width: 260px; }
+.replay-field-v2.theater-map .field-map-heading h2 { font-size: .85rem; }
+.replay-field-v2.theater-map button { font-size: .65rem; padding: .2rem .4rem; }
+.local-replay-import { display: grid; gap: .6rem; padding: 1rem; margin: .8rem 0; }
+.local-replay-import label { display: grid; gap: .25rem; color: #b8cce0; }
+.local-replay-import button { justify-self: start; }
+.replay-field-v2 canvas { width: 100%; max-width: 900px; height: auto; aspect-ratio: 480 / 340; }
+.replay-field-v2.theater-map canvas { width: 100%; height: auto; aspect-ratio: 480 / 340; }
+.field-camera-actions { display: flex; gap: .3rem; }

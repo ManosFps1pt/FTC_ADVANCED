@@ -1,8 +1,11 @@
+import type { JointAngles } from "./robot-animation";
+import type { OverlayOpacities } from "./RobotOverlaySettings";
 export const EXPORT_WIDTH = 1920;
 export const EXPORT_HEIGHT = 1080;
 
 export type ReplayExportFrame = {
   timeLabel: string;
+  joints?: JointAngles;
   lights: { label: string; color: string; state: string }[];
   motors: { name: string; values: string[]; currentBackground?: string }[];
   graphs: { label: string; value: string; color: string; points: [number, number | null][] }[];
@@ -12,7 +15,7 @@ export type ReplayExportFrame = {
 
 const INK = "#e6edf7";
 const MUTED = "#a1bbd0";
-const PANEL = "rgba(9,19,31,.88)";
+let panelOpacity = .76;
 const BORDER = "#38536b";
 const LEFT = 30, RIGHT = 1506, TOP = 77, BOTTOM = 1037;
 const LEFT_WIDTH = 320, RIGHT_WIDTH = 384;
@@ -21,7 +24,7 @@ type Context = CanvasRenderingContext2D;
 function panel(ctx: Context, x: number, y: number, width: number, height: number) {
   ctx.beginPath();
   ctx.roundRect(x, y, width, height, 10);
-  ctx.fillStyle = PANEL;
+  ctx.fillStyle = `rgba(9,19,31,${panelOpacity})`;
   ctx.fill();
   ctx.strokeStyle = BORDER;
   ctx.lineWidth = 1;
@@ -73,7 +76,7 @@ function drawLights(ctx: Context, lights: ReplayExportFrame["lights"]) {
 function drawMotors(ctx: Context, motors: ReplayExportFrame["motors"]) {
   if (!motors.length) return;
   const visible = motors.slice(0, 22);
-  const y = TOP;
+  const y = Math.max(TOP, BOTTOM - (53 + visible.length * 29));
   const columns = [RIGHT + 11, RIGHT + 169, RIGHT + 226, RIGHT + 283, RIGHT + 347];
   panel(ctx, RIGHT, y, RIGHT_WIDTH, 53 + visible.length * 29);
   label(ctx, "Motors", columns[0], y + 17, { bold: true });
@@ -137,12 +140,12 @@ function drawGraphs(ctx: Context, graphs: ReplayExportFrame["graphs"]) {
   });
 }
 
-function drawGamepads(ctx: Context, gamepads: ReplayExportFrame["gamepads"]) {
+function drawGamepads(ctx: Context, gamepads: ReplayExportFrame["gamepads"], lightCount: number) {
   const width = 187;
-  const x = RIGHT + RIGHT_WIDTH - width;
+  const x = LEFT;
   const height = 83;
   gamepads.forEach(({ label: name, values }, index) => {
-    const y = BOTTOM - (gamepads.length - index) * (height + 6) + 6;
+    const y = TOP + (lightCount ? 40 + Math.min(lightCount, 8)*35 : 0) + index*(height+6);
     panel(ctx, x, y, width, height);
     label(ctx, name, x + 9, y + 14, { bold: true, size: 12 });
     if (!values) return;
@@ -202,18 +205,31 @@ function drawPosition(ctx: Context, position: NonNullable<ReplayExportFrame["pos
     x + width / 2, y + 165, { size: 11, align: "center", mono: true });
 }
 
-export function drawReplayOverlays(ctx: Context, title: string, frame: ReplayExportFrame) {
+export function drawReplayOverlays(ctx: Context, title: string, frame: ReplayExportFrame, field?: HTMLCanvasElement, opacity = .76, opacities: OverlayOpacities = {}) {
+  panelOpacity = Math.max(.1, Math.min(1, opacity));
   const shade = ctx.createLinearGradient(0, 0, 0, 66);
-  shade.addColorStop(0, "rgba(4,8,15,.94)");
+  shade.addColorStop(0, `rgba(4,8,15,${opacities.controls ?? panelOpacity})`);
   shade.addColorStop(1, "rgba(4,8,15,0)");
   ctx.fillStyle = shade;
   ctx.fillRect(0, 0, EXPORT_WIDTH, 66);
   label(ctx, title, LEFT, 34, { bold: true, size: 24, width: EXPORT_WIDTH - LEFT * 2 });
-  drawLights(ctx, frame.lights);
-  drawMotors(ctx, frame.motors);
-  drawGraphs(ctx, frame.graphs);
-  drawGamepads(ctx, frame.gamepads);
-  if (frame.position) drawPosition(ctx, frame.position);
+  panelOpacity = opacities.lights ?? opacity; drawLights(ctx, frame.lights);
+  panelOpacity = opacities.motors ?? opacity; drawMotors(ctx, frame.motors);
+  panelOpacity = opacities.graphs ?? opacity; drawGraphs(ctx, frame.graphs);
+  panelOpacity = opacities.gamepads ?? opacity; drawGamepads(ctx, frame.gamepads, frame.lights.length);
+  panelOpacity = opacities.field ?? opacity;
+  if (frame.position && field) {
+    const width = field.width, height = field.height + 59;
+    const x = EXPORT_WIDTH - 30 - width, y = TOP;
+    panel(ctx, x, y, width, height);
+    label(ctx, "Localization · 3D field", x + 12, y + 15, { bold: true });
+    ctx.save();
+    ctx.globalAlpha = panelOpacity;
+    ctx.drawImage(field, x, y + 29, width, field.height);
+    ctx.restore();
+    label(ctx, `X ${frame.position.x.toFixed(1)} · Y ${frame.position.y.toFixed(1)} · ${Math.round(frame.position.headingRad * 180 / Math.PI)}°`, x + 12, y + height - 14, { mono: true, size: 12 });
+  } else if (frame.position) drawPosition(ctx, frame.position);
+  panelOpacity = opacities.controls ?? opacity;
   panel(ctx, LEFT, 1044, 166, 27);
   label(ctx, frame.timeLabel, LEFT + 9, 1058, { size: 12, mono: true });
 }

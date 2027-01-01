@@ -1,11 +1,18 @@
+import { FieldRenderer, loadFieldMeshes, type FieldCamera } from "./field-scene";
 import { BufferTarget, Conversion, Input, MP4, Mp4OutputFormat, Output, Quality, UrlSource } from "mediabunny";
 import { drawReplayOverlays, EXPORT_HEIGHT, EXPORT_WIDTH, type ReplayExportFrame } from "./theater-renderer";
+import type { OverlayOpacities } from "./RobotOverlaySettings";
 
 export type TheaterExportOptions = {
   url: string;
   delay: number;
   duration: number;
   title: string;
+  camera: FieldCamera;
+  overlayOpacity: number;
+  opacities?: OverlayOpacities;
+  fieldWidth: number;
+  fieldEnabled: boolean;
   frameAt: (seconds: number) => ReplayExportFrame;
 };
 
@@ -23,6 +30,7 @@ export async function exportTheater(options: TheaterExportOptions, signal: Abort
     }),
   });
   let conversion: Conversion | undefined;
+  let field: FieldRenderer | undefined;
   const cancel = () => {
     void conversion?.cancel().catch(() => undefined);
     input.dispose();
@@ -44,6 +52,11 @@ export async function exportTheater(options: TheaterExportOptions, signal: Abort
     canvas.height = EXPORT_HEIGHT;
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) throw new Error("Could not create the video export canvas.");
+    const fieldCanvas = document.createElement("canvas");
+    fieldCanvas.width = Math.round(EXPORT_WIDTH * Math.max(.16, Math.min(.65, options.fieldWidth)));
+    fieldCanvas.height = Math.round(fieldCanvas.width * 340 / 480);
+    // Load once per export. The same renderer and camera are used in both replay views.
+    if (options.fieldEnabled) field = new FieldRenderer(fieldCanvas, await loadFieldMeshes());
     const target = new BufferTarget();
     const output = new Output({ format: new Mp4OutputFormat(), target });
     conversion = await Conversion.init({
@@ -64,7 +77,9 @@ export async function exportTheater(options: TheaterExportOptions, signal: Abort
           ctx.fillRect(0, 0, EXPORT_WIDTH, EXPORT_HEIGHT);
           sample.drawWithFit(ctx, { fit: "contain" });
           // Conversion rebases video samples to the start of the trimmed clip.
-          drawReplayOverlays(ctx, title, frameAt(sample.timestamp + start - delay));
+          const frame = frameAt(sample.timestamp + start - delay);
+          if (field && frame.position) field.render(options.camera, frame.position, frame.joints);
+          drawReplayOverlays(ctx, title, frame, field && frame.position ? fieldCanvas : undefined, options.overlayOpacity, options.opacities);
           return canvas;
         },
       },
@@ -82,6 +97,7 @@ export async function exportTheater(options: TheaterExportOptions, signal: Abort
     if (!target.buffer?.byteLength) throw new Error("The browser did not produce an MP4.");
     return new Blob([target.buffer], { type: "video/mp4" });
   } finally {
+    field?.dispose();
     signal.removeEventListener("abort", cancel);
     input.dispose();
   }

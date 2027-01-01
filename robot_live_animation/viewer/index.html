@@ -175,16 +175,21 @@
         <span class="badge"><span id="wsDot" class="dot"></span><span id="wsText">CONNECTING</span></span>
       </div>
       <div class="stats">
-        <span>FPS: <b id="fpsVal">--</b></span>
+        <span>FPS: <b id="fpsVal">--</b> <small id="msVal"></small></span>
         <span>Tris: <b id="triVal">--</b></span>
-        <span>Pose: <b id="poseVal">0.00, 0.00 m · 0°</b></span>
+        <span>Pose: <b id="poseVal">70.8, 70.8 in · 0°</b></span>
       </div>
       <div class="btn-row">
         <button onclick="setCameraPreset('iso')">Iso</button>
+        <button onclick="setCameraPreset('field')">Field</button>
         <button onclick="setCameraPreset('front')">Front</button>
         <button onclick="setCameraPreset('side')">Side</button>
         <button onclick="setCameraPreset('top')">Top</button>
         <button onclick="setCameraPreset('turret')">Turret</button>
+      </div>
+      <div class="btn-row">
+        <button id="btn-field" onclick="toggleField()">Field: Loading...</button>
+        <button id="btn-bench" onclick="toggleBenchmark()">Benchmark FPS: OFF</button>
       </div>
     </div>
 
@@ -221,6 +226,36 @@
       <div class="ctrl">
         <div class="ctrl-head"><span>Wheel Drive</span><span id="val-drive">0 RPM</span></div>
         <input id="sl-drive" type="range" min="-350" max="350" step="10" value="0">
+      </div>
+
+      <div class="section-title">Hive Seesaws</div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Red HIVE</span><span id="val-hive-red">30 deg</span></div>
+        <input id="sl-hive-red" type="range" min="-30" max="30" step="0.5" value="30">
+        <button id="btn-hive-red" onclick="toggleHive('red')">Animate red</button>
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Blue HIVE</span><span id="val-hive-blue">-30 deg</span></div>
+        <input id="sl-hive-blue" type="range" min="-30" max="30" step="0.5" value="-30">
+        <button id="btn-hive-blue" onclick="toggleHive('blue')">Animate blue</button>
+      </div>
+
+      <div class="section-title">Field Pose (141.5 in²) &amp; Hyperparams</div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Field X (0→141.5)</span><span id="val-fx">70.8 in</span></div>
+        <input id="sl-fx" type="range" min="0" max="141.5" step="0.5" value="70.75">
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Field Y (0→141.5)</span><span id="val-fy">70.8 in</span></div>
+        <input id="sl-fy" type="range" min="0" max="141.5" step="0.5" value="70.75">
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Heading (0°=+X CCW)</span><span id="val-fh">0°</span></div>
+        <input id="sl-fh" type="range" min="0" max="360" step="1" value="0">
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Turret Offset</span><span id="val-toff">-120.0°</span></div>
+        <input id="sl-toff" type="range" min="-180" max="180" step="1" value="-120">
       </div>
 
       <div class="btn-row">
@@ -400,24 +435,6 @@
     void main() { outColor = uColor; }`
   );
 
-  // Build floor grid VAO
-  const gridVerts = [];
-  const gridHalf = 1.8, gridStep = 0.3;
-  for (let i = -6; i <= 6; i++) {
-    const p = i * gridStep;
-    gridVerts.push(p, 0, -gridHalf, p, 0, gridHalf);
-    gridVerts.push(-gridHalf, 0, p, gridHalf, 0, p);
-  }
-  const gridVAO = gl.createVertexArray();
-  gl.bindVertexArray(gridVAO);
-  const gridVBO = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, gridVBO);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(gridVerts), gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-  gl.bindVertexArray(null);
-  const gridCount = gridVerts.length / 3;
-
   // ---------------- GLB Loader ----------------
   function getAccessorArray(gltf, bin, accIndex) {
     const acc = gltf.accessors[accIndex];
@@ -470,30 +487,30 @@
     return { gltf, bin };
   }
 
+  const IN_TO_M = 0.0254;
+  const FIELD_HALF_IN = 70.75;
   let sceneState = null;
+  let fieldScene = null;
+  const hiveTarget = { red: 30, blue: -30 };
+  const hiveAngle = { red: 30, blue: -30 };
+  const hivePlaying = { red: false, blue: false };
+  window.toggleHive = side => sendCmd('set_hive_animation', { alliance: side, enabled: !hivePlaying[side] });
+  let showField = true;
+  let benchmarkMode = false;
   let rigMeta = null;
   const liveState = {
     angles: {},       // smoothed display angles (deg)
     targetAngles: {}, // latest from Python
     rpms: {},         // latest RPMs from Python
     overrides: new Set(),
-    pose: { x: 0, z: 0, heading_deg: 0 },
-    targetPose: { x: 0, z: 0, heading_deg: 0 },
+    turretOffsetDeg: -120.0,
+    pose: { x: FIELD_HALF_IN, y: FIELD_HALF_IN, heading_deg: 0, gltf_x: 0, gltf_z: 0 },
+    targetPose: { x: FIELD_HALF_IN, y: FIELD_HALF_IN, heading_deg: 0, gltf_x: 0, gltf_z: 0 },
   };
   const tmpQ = new Float32Array(4);
   const tmpQ2 = new Float32Array(4);
 
-  async function initScene() {
-    const [glbResp, rigResp] = await Promise.all([
-      fetch('/assets/robot.glb'),
-      fetch('/assets/robot_rig.json')
-    ]);
-    const [glbBuf, rig] = await Promise.all([glbResp.arrayBuffer(), rigResp.json()]);
-    rigMeta = rig;
-    document.getElementById('triVal').textContent = rig.total_triangles.toLocaleString();
-
-    const { gltf, bin } = parseGLB(glbBuf);
-
+  function createMeshes(gltf, bin) {
     // Materials
     const materials = (gltf.materials || []).map(m => {
       const pbr = m.pbrMetallicRoughness || {};
@@ -556,6 +573,22 @@
       return prims;
     });
 
+    return meshes;
+  }
+
+  async function initScene() {
+    const [glbResp, rigResp] = await Promise.all([
+      fetch('/assets/robot.glb'),
+      fetch('/assets/robot_rig.json')
+    ]);
+    const [glbBuf, rig] = await Promise.all([glbResp.arrayBuffer(), rigResp.json()]);
+    rigMeta = rig;
+    document.getElementById('triVal').textContent = rig.total_triangles.toLocaleString();
+
+    const { gltf, bin } = parseGLB(glbBuf);
+
+    const meshes = createMeshes(gltf, bin);
+
     // Build Nodes
     const nodes = (gltf.nodes || []).map((n, idx) => {
       const t = new Float32Array(n.translation || [0, 0, 0]);
@@ -588,17 +621,148 @@
     sceneState = { nodes, nameToNode, rootIndices };
     document.getElementById('loading').style.display = 'none';
     connectWS();
-    requestAnimationFrame(renderLoop);
+    loadFieldGLB();
+    document.getElementById('btn-field').textContent = 'Field: ON';
+    document.getElementById('btn-field').classList.add('primary');
+    invalidate();
   }
 
+  async function loadFieldGLB() {
+    try {
+      const response = await fetch('/assets/field_lod_v2.glb');
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const { gltf, bin } = parseGLB(await response.arrayBuffer());
+      const meshes = createMeshes(gltf, bin);
+      const nodes = (gltf.nodes || []).map(n => ({
+        name: n.name || '',
+        children: n.children || [],
+        mesh: n.mesh !== undefined ? meshes[n.mesh] : null,
+        curT: new Float32Array(n.translation || [0, 0, 0]),
+        restQ: new Float32Array(n.rotation || [0, 0, 0, 1]),
+        curQ: new Float32Array(n.rotation || [0, 0, 0, 1]),
+        restS: new Float32Array(n.scale || [1, 1, 1]),
+        localMat: mat4Create(), worldMat: mat4Create()
+      }));
+      const roots = gltf.scenes[gltf.scene || 0].nodes || [0];
+      const pivots = {
+        red: nodes.find(n => n.name.includes('Hive_Red_Pivot')),
+        blue: nodes.find(n => n.name.includes('Hive_Blue_Pivot'))
+      };
+      if (!pivots.red || !pivots.blue) throw new Error('Missing hive pivots');
+      fieldScene = { nodes, roots, pivots, opaque: [], transparent: [] };
+      for (const n of nodes) {
+        if (!n.mesh) continue;
+        for (const prim of n.mesh) {
+          (prim.mat.color[3] < 0.99 ? fieldScene.transparent : fieldScene.opaque).push({ node: n, prim });
+        }
+      }
+      updateFieldHierarchy();
+      invalidate();
+    } catch (e) {
+      console.warn('Using schematic field:', e);
+    }
+  }
+
+  function updateFieldHierarchy() {
+    if (!fieldScene) return;
+    for (const side of ['red', 'blue']) {
+      const p = fieldScene.pivots[side];
+      // Angles are absolute. Positive HIVE tilt rotates about negative field X.
+      quatAxisAngle(p.curQ, [1, 0, 0], -hiveAngle[side] * Math.PI / 180);
+    }
+    for (const root of fieldScene.roots) updateNodeHierarchyFor(fieldScene.nodes, root, null);
+  }
+
+  // The competition CAD contains millions of triangles and uses glTF node
+  // matrices. Draw a compact field diagram in the same centered inch coordinates
+  // as the robot instead. No field download or per-frame scene traversal is needed.
+  const fieldHalf = 70.75 * 0.0254;
+  function makeFieldBatch(vertices, mode, color) {
+    const vao = gl.createVertexArray();
+    const buffer = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    return { vao, count: vertices.length / 3, mode, color };
+  }
+  function buildField() {
+    const dark = [], light = [], seams = [], red = [], blue = [];
+    function rect(out, x0, z0, x1, z1, y) {
+      out.push(x0,y,z0, x1,y,z0, x1,y,z1, x0,y,z0, x1,y,z1, x0,y,z1);
+    }
+    const step = fieldHalf / 3;
+    for (let x = 0; x < 6; x++) {
+      for (let z = 0; z < 6; z++) {
+        const x0 = -fieldHalf + x * step, z0 = -fieldHalf + z * step;
+        rect((x + z) % 2 ? light : dark, x0, z0, x0 + step, z0 + step, -0.008);
+      }
+    }
+    const width = 0.004;
+    for (let i = 0; i <= 6; i++) {
+      const t = -fieldHalf + i * step;
+      rect(seams, t-width/2, -fieldHalf, t+width/2, fieldHalf, -0.006);
+      rect(seams, -fieldHalf, t-width/2, fieldHalf, t+width/2, -0.006);
+    }
+    // Thin perimeter strips keep the boundary legible without opaque walls.
+    const h = fieldHalf, b = 0.025;
+    rect(red, -h-b, -h-b, h+b, -h, -0.004);
+    rect(blue, -h-b, h, h+b, h+b, -0.004);
+    rect(red, -h-b, -h, -h, 0, -0.004);
+    rect(blue, -h-b, 0, -h, h, -0.004);
+    rect(red, h, -h, h+b, 0, -0.004);
+    rect(blue, h, 0, h+b, h, -0.004);
+    return [
+      makeFieldBatch(dark, gl.TRIANGLES, [0.105,0.14,0.18,1]),
+      makeFieldBatch(light, gl.TRIANGLES, [0.13,0.17,0.21,1]),
+      makeFieldBatch(seams, gl.TRIANGLES, [0.24,0.30,0.37,1]),
+      makeFieldBatch(red, gl.TRIANGLES, [0.78,0.22,0.25,1]),
+      makeFieldBatch(blue, gl.TRIANGLES, [0.18,0.43,0.85,1])
+    ];
+  }
+  const fieldBatches = buildField();
+  window.toggleField = () => {
+    showField = !showField;
+    const btn = document.getElementById('btn-field');
+    btn.textContent = showField ? 'Field: ON' : 'Field: OFF';
+    btn.classList.toggle('primary', showField);
+    invalidate();
+  };
+
+  window.toggleBenchmark = () => {
+    benchmarkMode = !benchmarkMode;
+    const btn = document.getElementById('btn-bench');
+    btn.textContent = benchmarkMode ? 'Benchmark FPS: ON' : 'Benchmark FPS: OFF';
+    btn.classList.toggle('primary', benchmarkMode);
+    invalidate();
+  };
+
+  let framePending = false;
+  function invalidate() {
+    if (framePending || document.hidden || !sceneState) return;
+    framePending = true;
+    requestAnimationFrame(renderLoop);
+  }
+  window.addEventListener('resize', invalidate);
+  document.addEventListener('visibilitychange', () => {
+    lastTime = performance.now();
+    if (!document.hidden) invalidate();
+  });
+
   // ---------------- Camera Orbit Controls ----------------
-  const cam = { yaw: 0.72, pitch: 0.42, dist: 0.85, target: [0.0, 0.14, 0.0] };
+  const cam = { yaw: 0.72, pitch: 0.42, dist: 1.05, target: [0.0, 0.14, 0.0] };
   window.setCameraPreset = (preset) => {
-    if (preset === 'iso')    { cam.yaw = 0.72; cam.pitch = 0.42; cam.dist = 0.85; cam.target = [0, 0.14, 0]; }
-    if (preset === 'front')  { cam.yaw = 0.0;  cam.pitch = 0.18; cam.dist = 0.85; cam.target = [0, 0.14, 0]; }
-    if (preset === 'side')   { cam.yaw = 1.57; cam.pitch = 0.15; cam.dist = 0.85; cam.target = [0, 0.14, 0]; }
-    if (preset === 'top')    { cam.yaw = 0.0;  cam.pitch = 1.48; cam.dist = 0.90; cam.target = [0, 0.10, 0]; }
-    if (preset === 'turret') { cam.yaw = 0.65; cam.pitch = 0.35; cam.dist = 0.52; cam.target = [0, 0.24, 0]; }
+    const px = liveState.pose.gltf_x || 0;
+    const pz = liveState.pose.gltf_z || 0;
+    if (preset === 'iso')    { cam.yaw = 0.72; cam.pitch = 0.42; cam.dist = 1.05; cam.target = [px, 0.14, pz]; }
+    if (preset === 'field')  { cam.yaw = 0.0;  cam.pitch = 1.15; cam.dist = 5.4;  cam.target = [0, 0.0, 0]; }
+    if (preset === 'front')  { cam.yaw = 0.0;  cam.pitch = 0.18; cam.dist = 0.85; cam.target = [px, 0.14, pz]; }
+    if (preset === 'side')   { cam.yaw = 1.57; cam.pitch = 0.15; cam.dist = 0.85; cam.target = [px, 0.14, pz]; }
+    if (preset === 'top')    { cam.yaw = 0.0;  cam.pitch = 1.48; cam.dist = 0.90; cam.target = [px, 0.10, pz]; }
+    if (preset === 'turret') { cam.yaw = 0.65; cam.pitch = 0.35; cam.dist = 0.52; cam.target = [px, 0.24, pz]; }
+    invalidate();
   };
 
   let dragMode = 0, lastX = 0, lastY = 0;
@@ -622,10 +786,12 @@
       cam.target[2] += sx * dx * panScale;
       cam.target[1] += dy * panScale;
     }
+    invalidate();
   });
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
-    cam.dist = Math.max(0.28, Math.min(4.0, cam.dist * (1 + e.deltaY * 0.001)));
+    cam.dist = Math.max(0.28, Math.min(8.0, cam.dist * (1 + e.deltaY * 0.001)));
+    invalidate();
   }, { passive: false });
 
   // ---------------- WebSocket + UI Sync ----------------
@@ -655,12 +821,27 @@
     if (Array.isArray(data.overrides)) {
       liveState.overrides = new Set(data.overrides);
     }
+    if (typeof data.turret_offset_deg === 'number') {
+      liveState.turretOffsetDeg = data.turret_offset_deg;
+    }
     if (data.pose) {
       liveState.targetPose = data.pose;
+    }
+    for (const side of ['red', 'blue']) {
+      const angle = data['hive_' + side + '_deg'];
+      if (typeof angle !== 'number') continue;
+      hiveTarget[side] = angle;
+      hivePlaying[side] = !!data['hive_' + side + '_animate'];
+      const slider = document.getElementById('sl-hive-' + side);
+      if (document.activeElement !== slider) slider.value = angle;
+      document.getElementById('val-hive-' + side).textContent = angle.toFixed(1) + ' deg';
+      document.getElementById('btn-hive-' + side).textContent =
+        hivePlaying[side] ? 'Pause ' + side : 'Animate ' + side;
     }
     if (data.targets) {
       updateHUD(data.targets);
     }
+    invalidate();
   }
 
   function updateHUD(t) {
@@ -677,8 +858,12 @@
     syncSlider('sl-stopper', 'val-stopper', t.stopper_deg ?? 0, v => `${(+v).toFixed(1)}°`);
     const avgDrive = ((t.wheel_fl_rpm ?? 0) + (t.wheel_fr_rpm ?? 0)) * 0.5;
     syncSlider('sl-drive', 'val-drive', avgDrive, v => `${Math.round(+v)} RPM`);
+    syncSlider('sl-fx', 'val-fx', liveState.targetPose.x ?? FIELD_HALF_IN, v => `${(+v).toFixed(1)} in`);
+    syncSlider('sl-fy', 'val-fy', liveState.targetPose.y ?? FIELD_HALF_IN, v => `${(+v).toFixed(1)} in`);
+    syncSlider('sl-fh', 'val-fh', liveState.targetPose.heading_deg ?? 0, v => `${Math.round(+v)}°`);
+    syncSlider('sl-toff', 'val-toff', liveState.turretOffsetDeg, v => `${(+v).toFixed(1)}°`);
     document.getElementById('poseVal').textContent =
-      `${liveState.pose.x.toFixed(2)}, ${liveState.pose.z.toFixed(2)} m · ${Math.round(liveState.pose.heading_deg)}°`;
+      `${liveState.pose.x.toFixed(1)}, ${liveState.pose.y.toFixed(1)} in · ${Math.round(liveState.pose.heading_deg)}°`;
   }
 
   window.sendCmd = (cmd, args) => {
@@ -694,6 +879,10 @@
   };
 
   // Bind HUD sliders
+  for (const side of ['red', 'blue']) {
+    document.getElementById('sl-hive-' + side).oninput =
+      e => sendCmd('set_hive_tilt', { alliance: side, angle: +e.target.value });
+  }
   document.getElementById('sl-turret').oninput = e => sendCmd('turn_turret', { angle: +e.target.value });
   document.getElementById('sl-shooter').oninput = e => sendCmd('spin_shooter', { rpm: +e.target.value });
   document.getElementById('sl-hood').oninput = e => sendCmd('set_hood', { angle: +e.target.value });
@@ -703,6 +892,19 @@
   document.getElementById('sl-drive').oninput = e => {
     const norm = (+e.target.value) / 350.0;
     sendCmd('drive', { forward: norm, max_rpm: 350 });
+  };
+  const sendPoseSliders = () => sendCmd('set_pose', {
+    x: +document.getElementById('sl-fx').value,
+    y: +document.getElementById('sl-fy').value,
+    heading_deg: +document.getElementById('sl-fh').value,
+  });
+  document.getElementById('sl-fx').oninput = sendPoseSliders;
+  document.getElementById('sl-fy').oninput = sendPoseSliders;
+  document.getElementById('sl-fh').oninput = sendPoseSliders;
+  document.getElementById('sl-toff').oninput = e => {
+    liveState.turretOffsetDeg = +e.target.value;
+    document.getElementById('val-toff').textContent = `${liveState.turretOffsetDeg.toFixed(1)}°`;
+    sendCmd('set_turret_offset', { offset_deg: liveState.turretOffsetDeg });
   };
 
   function connectWS() {
@@ -733,8 +935,8 @@
   let lastTime = performance.now();
   let fpsAccum = 0, fpsFrames = 0;
 
-  function updateNodeHierarchy(nodeIdx, parentWorldMat) {
-    const node = sceneState.nodes[nodeIdx];
+  function updateNodeHierarchyFor(nodes, nodeIdx, parentWorldMat) {
+    const node = nodes[nodeIdx];
     mat4FromTRS(node.localMat, node.curT, node.curQ, node.restS);
     if (parentWorldMat) {
       mat4Mul(node.worldMat, parentWorldMat, node.localMat);
@@ -742,28 +944,35 @@
       node.worldMat.set(node.localMat);
     }
     for (let i = 0; i < node.children.length; i++) {
-      updateNodeHierarchy(node.children[i], node.worldMat);
+      updateNodeHierarchyFor(nodes, node.children[i], node.worldMat);
     }
+  }
+  function updateNodeHierarchy(nodeIdx, parentWorldMat) {
+    updateNodeHierarchyFor(sceneState.nodes, nodeIdx, parentWorldMat);
   }
 
   function renderLoop(now) {
-    requestAnimationFrame(renderLoop);
+    framePending = false;
     if (document.hidden || !sceneState) return;
 
-    const dt = Math.min(0.05, (now - lastTime) * 0.001);
+    const elapsed = Math.max(0.0001, (now - lastTime) * 0.001);
+    const dt = Math.min(0.05, elapsed);
     lastTime = now;
 
-    // FPS counter
-    fpsAccum += dt;
+    // FPS + frame time counter
+    fpsAccum += elapsed;
     fpsFrames += 1;
     if (fpsAccum >= 0.4) {
-      document.getElementById('fpsVal').textContent = Math.round(fpsFrames / fpsAccum);
+      const fps = fpsFrames / fpsAccum;
+      document.getElementById('fpsVal').textContent = Math.round(fps);
+      document.getElementById('msVal').textContent = `(${(1000 / Math.max(1, fps)).toFixed(1)} ms)`;
       fpsAccum = 0;
       fpsFrames = 0;
     }
 
     // Resize canvas cleanly to devicePixelRatio (capped at 2 for crisp low-CPU rendering)
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cssPixels = Math.max(1, canvas.clientWidth * canvas.clientHeight);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1, Math.sqrt(2000000 / cssPixels));
     const w = Math.floor(canvas.clientWidth * dpr);
     const h = Math.floor(canvas.clientHeight * dpr);
     if (canvas.width !== w || canvas.height !== h) {
@@ -805,20 +1014,30 @@
       }
       const node = sceneState.nameToNode[meta.node];
       if (node) {
-        const rad = (liveState.angles[name] || 0) * (Math.PI / 180.0);
+        let deg = liveState.angles[name] || 0;
+        if (name === 'Turret_Pivot') {
+          deg += liveState.turretOffsetDeg;
+        } else if (meta.coupled_to === 'Turret_Pivot') {
+          deg += liveState.turretOffsetDeg * meta.ratio;
+        }
+        const rad = deg * (Math.PI / 180.0);
         quatAxisAngle(tmpQ, meta.axis, rad);
         quatMul(node.curQ, node.restQ, tmpQ);
       }
     }
 
-    // Robot root pose
-    liveState.pose.x += (liveState.targetPose.x - liveState.pose.x) * blend;
-    liveState.pose.z += (liveState.targetPose.z - liveState.pose.z) * blend;
-    liveState.pose.heading_deg += (liveState.targetPose.heading_deg - liveState.pose.heading_deg) * blend;
+    // Robot root pose in FTC field inches (0 deg = +X, 90 deg = +Y, CCW)
+    const tx = liveState.targetPose.x ?? FIELD_HALF_IN;
+    const ty = liveState.targetPose.y ?? FIELD_HALF_IN;
+    liveState.pose.x += (tx - liveState.pose.x) * blend;
+    liveState.pose.y += (ty - liveState.pose.y) * blend;
+    liveState.pose.gltf_x = (liveState.pose.x - FIELD_HALF_IN) * IN_TO_M;
+    liveState.pose.gltf_z = -(liveState.pose.y - FIELD_HALF_IN) * IN_TO_M;
+    liveState.pose.heading_deg += ((liveState.targetPose.heading_deg ?? 0) - liveState.pose.heading_deg) * blend;
     const rootNode = sceneState.nameToNode[rigMeta.root_node];
     if (rootNode) {
-      rootNode.curT[0] = liveState.pose.x;
-      rootNode.curT[2] = liveState.pose.z;
+      rootNode.curT[0] = liveState.pose.gltf_x;
+      rootNode.curT[2] = liveState.pose.gltf_z;
       quatAxisAngle(tmpQ2, rootAxisY, liveState.pose.heading_deg * (Math.PI / 180.0));
       quatMul(rootNode.curQ, rootNode.restQ, tmpQ2);
     }
@@ -845,14 +1064,19 @@
     gl.clearColor(0.055, 0.075, 0.105, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    // 1. Floor grid
-    gl.useProgram(progGrid);
-    gl.uniformMatrix4fv(gl.getUniformLocation(progGrid, 'uVP'), false, vpMat);
-    gl.uniform4f(gl.getUniformLocation(progGrid, 'uColor'), 0.25, 0.32, 0.42, 0.55);
-    gl.bindVertexArray(gridVAO);
-    gl.drawArrays(gl.LINES, 0, gridCount);
+    // Draw the field in five batches. The floor is flat and unlit.
+    if (showField && !fieldScene) {
+      gl.useProgram(progGrid);
+      gl.uniformMatrix4fv(gl.getUniformLocation(progGrid, 'uVP'), false, vpMat);
+      const colorLoc = gl.getUniformLocation(progGrid, 'uColor');
+      for (const batch of fieldBatches) {
+        gl.uniform4fv(colorLoc, batch.color);
+        gl.bindVertexArray(batch.vao);
+        gl.drawArrays(batch.mode, 0, batch.count);
+      }
+    }
 
-    // 2. Robot meshes
+    // 2. Field (optional) + Robot meshes
     gl.useProgram(progMesh);
     const uMVP = gl.getUniformLocation(progMesh, 'uMVP');
     const uModel = gl.getUniformLocation(progMesh, 'uModel');
@@ -861,6 +1085,29 @@
     const uRoughness = gl.getUniformLocation(progMesh, 'uRoughness');
     const uEye = gl.getUniformLocation(progMesh, 'uEye');
     gl.uniform3fv(uEye, eyePos);
+
+    const drawField = batches => {
+      for (const { node, prim } of batches) {
+        mat4Mul(mvpMat, vpMat, node.worldMat);
+        gl.uniformMatrix4fv(uMVP, false, mvpMat);
+        gl.uniformMatrix4fv(uModel, false, node.worldMat);
+        gl.uniform4fv(uBaseColor, prim.mat.color);
+        gl.uniform1f(uMetallic, prim.mat.metallic);
+        gl.uniform1f(uRoughness, prim.mat.roughness);
+        gl.bindVertexArray(prim.vao);
+        if (prim.idxType) gl.drawElements(gl.TRIANGLES, prim.count, prim.idxType, 0);
+        else gl.drawArrays(gl.TRIANGLES, 0, prim.count);
+      }
+    };
+    let hiveChanged = false;
+    for (const side of ['red', 'blue']) {
+      const previous = hiveAngle[side];
+      hiveAngle[side] += (hiveTarget[side] - hiveAngle[side]) * blend;
+      if (Math.abs(hiveTarget[side] - hiveAngle[side]) < 0.01) hiveAngle[side] = hiveTarget[side];
+      hiveChanged ||= previous !== hiveAngle[side];
+    }
+    if (fieldScene && hiveChanged) updateFieldHierarchy();
+    if (showField && fieldScene) drawField(fieldScene.opaque);
 
     for (let i = 0; i < sceneState.nodes.length; i++) {
       const node = sceneState.nodes[i];
@@ -881,7 +1128,28 @@
         }
       }
     }
+    if (showField && fieldScene && fieldScene.transparent.length) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      drawField(fieldScene.transparent);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
     gl.bindVertexArray(null);
+
+    // Keep drawing while a joint is spinning or interpolation is settling.
+    // A stationary scene consumes no animation frames.
+    const moving = Object.entries(liveState.rpms).some(([name, rpm]) =>
+      Math.abs(rpm) > 0.01 && (!rigMeta.links[name]?.coupled_to || liveState.overrides.has(name))
+    );
+    const settling = Object.entries(liveState.targetAngles).some(([name, target]) =>
+      (!rigMeta.links[name]?.coupled_to || liveState.overrides.has(name)) &&
+      rigMeta.links[name]?.unit !== 'rpm' &&
+      Math.abs((liveState.angles[name] || 0) - target) > 0.01
+    ) || Math.abs(liveState.pose.x - tx) > 0.01 || Math.abs(liveState.pose.y - ty) > 0.01 ||
+      Math.abs(liveState.pose.heading_deg - (liveState.targetPose.heading_deg ?? 0)) > 0.01;
+    if (moving || settling || benchmarkMode || hiveChanged) invalidate();
   }
 
   initScene().catch(err => {
