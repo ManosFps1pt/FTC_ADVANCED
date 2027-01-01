@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turret Servo Lab — FTC 25070</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0c10; color: #e8eaed; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; font-size: 11.5px; }
+  #gl { display: block; width: 100%; height: 100%; cursor: grab; background: #080a0d; }
+  #gl:active { cursor: grabbing; }
+  .panel {
+    position: fixed; top: 10px; left: 10px; width: 300px; max-height: calc(100vh - 20px);
+    overflow-y: auto; padding: 12px; background: rgba(14, 17, 22, 0.88);
+    border: 1px solid rgba(255,255,255,0.10); border-radius: 10px; backdrop-filter: blur(8px);
+    pointer-events: auto; z-index: 20;
+  }
+  .section { margin-bottom: 9px; padding-bottom: 7px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+  .section:last-child { border-bottom: none; margin-bottom: 0; }
+  .section-title { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.12em; color: #9fb3c8; margin-bottom: 5px; font-weight: 700; }
+  .ctrl { margin-bottom: 6px; }
+  .ctrl-head { display: flex; justify-content: space-between; font-size: 10.5px; margin-bottom: 2px; }
+  .ctrl-head .val { color: #f4c430; font-weight: 600; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: #f4c430; height: 4px; cursor: pointer; background: transparent; border: none; }
+  input[type=range]::-webkit-slider-thumb { width: 14px; height: 14px; background: #f4c430; border-radius: 50%; border: 1px solid rgba(255,255,255,0.3); cursor: pointer; }
+  select, input[type=number] { width: 100%; background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.15); color: #e8eaed; padding: 3px 6px; border-radius: 4px; font-size: 10.5px; }
+  select option { background: #161a20; color: #e8eaed; }
+  label { font-size: 10.5px; color: #c2ccd8; display: flex; align-items: center; gap: 7px; cursor: pointer; }
+  label input[type=checkbox] { width: 13px; height: 13px; cursor: pointer; accent-color: #f4c430; }
+  .readout { margin-top: 8px; font-size: 9.5px; color: #8a97a5; }
+  .readout-row { display: flex; justify-content: space-between; margin: 2px 0; }
+  .readout .label { color: #b9c4d0; }
+  .readout .value { color: #e8eaed; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .btn { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: #e8eaed; border-radius: 4px; padding: 4px 8px; font-size: 10.5px; cursor: pointer; }
+  .btn:hover { background: rgba(255,255,255,0.12); }
+  .btn.primary { background: rgba(244,196,48,0.14); border-color: rgba(244,196,48,0.4); color: #ffe38a; }
+  .btn.primary:hover { background: rgba(244,196,48,0.22); }
+  .btn-row { display: flex; gap: 6px; margin-top: 5px; flex-wrap: wrap; }
+  .btn-small { flex: 1; }
+  .ws-status { position: fixed; top: 10px; right: 10px; font-size: 9px; color: #8a97a5; pointer-events: none; z-index: 30; }
+  .ws-status .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ff9f43; margin-right: 6px; }
+  .ws-status .dot.live { background: #3ddc97; box-shadow: 0 0 8px #3ddc97; }
+  .action-strip {
+    position: fixed; bottom: 10px; left: 10px; right: 10px; height: 130px;
+    background: rgba(14, 17, 22, 0.88); border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 8px; pointer-events: auto; z-index: 20; overflow: hidden; display: flex; flex-direction: column;
+  }
+  .action-strip .bar { flex: 1; position: relative; }
+  #action { display: block; width: 100%; height: 100%; background: #07090c; }
+  .action-labels { display: flex; justify-content: space-between; font-size: 9px; color: #8a97a5; padding: 3px 8px; background: rgba(0,0,0,0.3); border-top: 1px solid rgba(255,255,255,0.04); }
+  .action-labels span { color: #b9c4d0; }
+  .action-labels .v { color: #f4c430; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .hint { position: fixed; bottom: 10px; right: 10px; font-size: 9px; color: #8a97a5; pointer-events: none; max-width: 260px; line-height: 1.4; }
+  .loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(10,12,16,0.95); z-index: 40; }
+  .loading .spinner { width: 32px; height: 32px; border: 3px solid rgba(244,196,48,0.2); border-top-color: #f4c430; border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 8px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+
+  <div class="ws-status" id="wsStatus"><span class="dot"></span><span>DISCONNECTED</span></div>
+
+  <div class="panel">
+    <div class="section-title">Servo — Turret Drive</div>
+
+    <div class="ctrl">
+      <div class="ctrl-head"><span>Servo family</span><span class="val" id="srv-family">goBILDA 2000</span></div>
+      <select id="srv-family">
+        <option value="gobilda">goBILDA 2000 Series (300°)</option>
+        <option value="axon">Axon MAX/MINI MK2 (350°)</option>
+      </select>
+    </div>
+
+    <div class="ctrl">
+      <div class="ctrl-head"><span>Hub PWM range</span><span class="val" id="srv-pwrange">Full Range</span></div>
+      <select id="srv-pwrange">
+        <option value="full">500–2500 µs (Full Range)</option>
+        <option value="default">600–2400 µs (Default)</option>
+      </select>
+    </div>
+
+    <div class="ctrl">
+      <div class="ctrl-head"><span>PWM position</span><span class="val" id="srv-pwm-val">1500 µs</span></div>
+      <input type="range" id="srv-pwm" min="500" max="2500" step="1" value="1500">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>Hub setPosition u</span><span class="val" id="srv-u-val">0.500</span></div>
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>Servo shaft angle</span><span class="val" id="srv-shaft-val">0.0°</span></div>
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>Turret angle</span><span class="val" id="srv-turret-val">0.0°</span></div>
+    </div>
+
+    <div class="ctrl">
+      <label><input type="checkbox" id="srv-dir"> Reverse direction (d = −1)</label>
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>FACE_FRONT (u₀)</span><span class="val" id="srv-u0-val">0.500</span></div>
+      <input type="range" id="srv-u0" min="0" max="1" step="0.001" value="0.5">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>Gear ratio G</span><span class="val" id="srv-gear-val">1.00</span></div>
+      <input type="range" id="srv-gear" min="0.1" max="10" step="0.1" value="1">
+    </div>
+
+    <div class="section-title">Shoot on the Move</div>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>Robot Vx (forward)</span><span class="val" id="mot-vx">0.00 m/s</span></div>
+      <input type="range" id="mot-vx" min="-3" max="3" step="0.05" value="0">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>Robot Vy (strafe)</span><span class="val" id="mot-vy">0.00 m/s</span></div>
+      <input type="range" id="mot-vy" min="-3" max="3" step="0.05" value="0">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>Yaw rate ω</span><span class="val" id="mot-omega">0°/s</span></div>
+      <input type="range" id="mot-omega" min="-540" max="540" step="5" value="0">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>Lookahead kᵥ</span><span class="val" id="mot-kv">0.040 s</span></div>
+      <input type="range" id="mot-kv" min="0" max="0.12" step="0.005" value="0.04">
+    </div>
+    <div class="ctrl">
+      <label><input type="checkbox" id="mot-lead" checked> Velocity feedforward on turret setpoint</label>
+    </div>
+
+    <div class="section-title">Shot — Exit Velocity</div>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>Ball exit v₀</span><span class="val" id="shot-vel">5.0 m/s</span></div>
+      <input type="range" id="shot-vel-slider" min="0" max="15" step="0.1" value="5">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>Hood angle θ</span><span class="val" id="shot-hood">25°</span></div>
+      <input type="range" id="shot-hood-slider" min="5" max="80" step="1" value="25">
+    </div>
+
+    <div class="section-title">Path — User Waypoints</div>
+    <div class="ctrl">
+      <label><input type="checkbox" id="path-show"> Show path on field</label>
+    </div>
+    <div class="ctrl">
+      <label><input type="checkbox" id="path-follow"> Turret tracks path target</label>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-small" id="path-add">Add waypoint @ robot</button>
+      <button class="btn btn-small" id="path-clear">Clear</button>
+    </div>
+    <div class="readout" id="path-list"><div style="font-size:9px;color:#8a97a5">No waypoints yet</div></div>
+
+    <div class="section-title">Telemetry</div>
+    <div class="readout">
+      <div class="readout-row"><span class="label">Effective range R</span><span class="value" id="ro-range">300.0°</span></div>
+      <div class="readout-row"><span class="label">Pulse width</span><span class="value" id="ro-pwm">1500 µs</span></div>
+      <div class="readout-row"><span class="label">Hub u</span><span class="value" id="ro-u">0.500</span></div>
+      <div class="readout-row"><span class="label">Shaft θ</span><span class="value" id="ro-shaft">0.0°</span></div>
+      <div class="readout-row"><span class="label">Turret θ</span><span class="value" id="ro-turret">0.0°</span></div>
+      <div class="readout-row"><span class="label">Exit v₀</span><span class="value" id="ro-exit">5.0 m/s</span></div>
+      <div class="readout-row"><span class="label">Turret rate</span><span class="value" id="ro-rate">0.0°/s</span></div>
+      <div class="readout-row"><span class="label">Lead angle</span><span class="value" id="ro-lead">0.0°</span></div>
+      <div class="readout-row"><span class="label">Shot range</span><span class="value" id="ro-shotrange">0.0 m</span></div>
+      <div class="readout-row"><span class="label">Time of flight</span><span class="value" id="ro-tof">0.000 s</span></div>
+    </div>
+
+    <div class="btn-row" style="margin-top:8px">
+      <button class="btn btn-small primary" id="btn-reset">Reset defaults</button>
+    </div>
+  </div>
+
+  <div class="action-strip">
+    <div class="bar"><canvas id="action"></canvas></div>
+    <div class="action-labels">
+      <span>Robot pose</span><span class="v" id="ac-pose">(0.00, 0.00) m · 0°</span>
+      <span>Turret</span><span class="v" id="ac-turret">0.0°</span>
+      <span>Exit v₀</span><span class="v" id="ac-exit">5.0 m/s</span>
+    </div>
+  </div>
+
+  <div class="hint">Orbit: left-drag · Pan: right-drag · Zoom: scroll · PWM drives the servo → turret · Path waypoints drawn on field · v₀ in m/s, not RPM</div>
+
+  <div class="loading" id="loading"><div class="spinner"></div><div>Loading field + robot GLB…</div></div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    /* ========================================================================
+       WebSocket client — all math runs on the Python server
+       ======================================================================== */
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${proto}//${location.host}/ws`;
+    const statusDot = document.getElementById('wsStatus').querySelector('.dot');
+    const statusText = document.getElementById('wsStatus').querySelector('span:last-child');
+
+    let ws = null;
+    let state = {
+      servo: { family: 'gobilda', pw_range: 'full', pwm: 1500, u: 0.5, R: 300,
+               theta_shaft_deg: 0, theta_turret_deg: 0, direction: 1, u0: 0.5, gear: 1 },
+      tracking: { x_t: 0, y_t: 0, theta_rel_deg: 0, theta_cmd_rel_deg: 0,
+                  theta_dot_target_deg_s: 0, lead_rad: 0, dist_m: 0 },
+      shot: { exit_vel_m_s: 5, hood_deg: 25, t_flight_s: 0, range_m: 0 },
+      motion: { vx: 0, vy: 0, omega_deg_s: 0, kv: 0.04, lead: true },
+      robot: { x: 0, y: 0, heading_deg: 0 },
+      target: { x: 0, y: 2.5 },
+      path: { show: true, follow: true, active: false, waypoints: [] },
+    };
+
+    function setStatus(connected) {
+      statusDot.className = 'dot' + (connected ? ' live' : '');
+      statusText.textContent = connected ? 'LIVE PYTHON' : 'DISCONNECTED';
+    }
+
+    function send(cmd, args) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ cmd, args }));
+      }
+    }
+
+    function connectWS() {
+      ws = new WebSocket(wsUrl);
+      ws.onopen = () => setStatus(true);
+      ws.onmessage = ev => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'state') state = msg.data;
+          applyState();
+        } catch (_) {}
+      };
+      ws.onclose = () => { setStatus(false); setTimeout(connectWS, 1500); };
+      ws.onerror = () => { try { ws.close(); } catch (_) {} };
+    }
+
+    /* ========================================================================
+       UI bindings → send commands to Python server
+       ======================================================================== */
+    const $ = id => document.getElementById(id);
+
+    function setVal(id, v) { const el = $(id); if (el) el.textContent = v; }
+
+    function applyState() {
+      const s = state.servo;
+      const t = state.tracking;
+      const sh = state.shot;
+      const m = state.motion;
+      const r = state.robot;
+
+      setVal('srv-family', s.family_label);
+      setVal('srv-pwrange', s.pw_label);
+      setVal('srv-pwm-val', s.pwm.toFixed(0) + ' µs');
+      setVal('srv-u-val', s.u.toFixed(3));
+      setVal('srv-shaft-val', s.theta_shaft_deg.toFixed(1) + '°');
+      setVal('srv-turret-val', s.theta_turret_deg.toFixed(1) + '°');
+
+      setVal('mot-vx', m.vx.toFixed(2) + ' m/s');
+      setVal('mot-vy', m.vy.toFixed(2) + ' m/s');
+      setVal('mot-omega', Math.round(m.omega_deg_s) + '°/s');
+      setVal('mot-kv', m.kv.toFixed(3) + ' s');
+
+      setVal('shot-vel', sh.exit_vel_m_s.toFixed(1) + ' m/s');
+      setVal('shot-hood', Math.round(sh.hood_deg) + '°');
+
+      setVal('ro-range', s.R.toFixed(1) + '°');
+      setVal('ro-pwm', s.pwm.toFixed(0) + ' µs');
+      setVal('ro-u', s.u.toFixed(3));
+      setVal('ro-shaft', s.theta_shaft_deg.toFixed(1) + '°');
+      setVal('ro-turret', s.theta_turret_deg.toFixed(1) + '°');
+      setVal('ro-exit', sh.exit_vel_m_s.toFixed(1) + ' m/s');
+      setVal('ro-rate', t.theta_dot_target_deg_s.toFixed(2) + '°/s');
+      setVal('ro-lead', t.lead_rad.toFixed(3) + ' rad');
+      setVal('ro-shotrange', sh.range_m.toFixed(1) + ' m');
+      setVal('ro-tof', sh.t_flight_s.toFixed(3) + ' s');
+
+      setVal('ac-pose', `(${r.x.toFixed(2)}, ${r.y.toFixed(2)}) m · ${Math.round(r.heading_deg)}°`);
+      setVal('ac-turret', t.theta_rel_deg.toFixed(1) + '°');
+      setVal('ac-exit', sh.exit_vel_m_s.toFixed(1) + ' m/s');
+
+      const pl = $('path-list');
+      if (state.path.waypoints.length === 0) pl.innerHTML = '<div style="font-size:9px;color:#8a97a5">No waypoints yet</div>';
+      else pl.innerHTML = state.path.waypoints.map((wp, i) => `<div style="font-size:9px;color:#b9c4d0">${i+1}: (${wp.x.toFixed(2)}, ${wp.y.toFixed(2)}) m</div>`).join('');
+
+      const sync = (id, val) => { const el = $(id); if (el && document.activeElement !== el) el.value = val; };
+      sync('srv-pwm', s.pwm);
+      sync('srv-u0', s.u0);
+      sync('srv-gear', s.gear);
+      sync('mot-vx', m.vx);
+      sync('mot-vy', m.vy);
+      sync('mot-omega', m.omega_deg_s);
+      sync('mot-kv', m.kv);
+      sync('shot-vel-slider', sh.exit_vel_m_s);
+      sync('shot-hood-slider', sh.hood_deg);
+
+      const dirCb = $('srv-dir'); if (dirCb && document.activeElement !== dirCb) dirCb.checked = s.direction === -1;
+      const leadCb = $('mot-lead'); if (leadCb && document.activeElement !== leadCb) leadCb.checked = m.lead;
+      const showCb = $('path-show'); if (showCb && document.activeElement !== showCb) showCb.checked = state.path.show;
+      const followCb = $('path-follow'); if (followCb && document.activeElement !== followCb) followCb.checked = state.path.follow;
+
+      $('srv-family').value = s.family;
+      $('srv-pwrange').value = s.pw_range;
+      $('srv-dir').checked = s.direction === -1;
+      $('mot-lead').checked = m.lead;
+      $('path-show').checked = state.path.show;
+      $('path-follow').checked = state.path.follow;
+    }
+
+    $('srv-family').onchange = e => send('set_servo', { family: e.target.value });
+    $('srv-pwrange').onchange = e => send('set_servo', { pw_range: e.target.value });
+    $('srv-pwm').oninput = e => send('set_servo', { pwm: +e.target.value });
+    $('srv-u0').oninput = e => send('set_servo', { u0: +e.target.value });
+    $('srv-gear').oninput = e => send('set_servo', { gear: +e.target.value });
+    $('srv-dir').onchange = e => send('set_servo', { dir: e.target.checked ? -1 : 1 });
+
+    $('mot-vx').oninput = e => send('set_motion', { vx: +e.target.value });
+    $('mot-vy').oninput = e => send('set_motion', { vy: +e.target.value });
+    $('mot-omega').oninput = e => send('set_motion', { omega: +e.target.value });
+    $('mot-kv').oninput = e => send('set_motion', { kv: +e.target.value });
+    $('mot-lead').onchange = e => send('set_motion', { lead: e.target.checked });
+
+    $('shot-vel-slider').oninput = e => send('set_shot', { exit_vel: +e.target.value });
+    $('shot-hood-slider').oninput = e => send('set_shot', { hood_deg: +e.target.value });
+
+    $('path-show').onchange = e => send('set_path', { show: e.target.checked });
+    $('path-follow').onchange = e => send('set_path', { follow: e.target.checked });
+    $('path-add').onclick = () => {
+      send('set_path', { add: [state.robot.x, state.robot.y] });
+    };
+    $('path-clear').onclick = () => send('set_path', { clear: true });
+    $('btn-reset').onclick = () => send('reset', {});
+
+    /* ========================================================================
+       THREE.JS scene — real field.glb + robot.glb
+       ======================================================================== */
+    const canvas = document.getElementById('gl');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0x080a0d, 1);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.02, 60);
+    camera.position.set(0, 1.6, 2.2);
+    camera.lookAt(0, 0.1, 0);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.minDistance = 0.35;
+    controls.maxDistance = 12;
+    controls.target.set(0, 0.1, 0);
+
+    const ambient = new THREE.AmbientLight(0xffffff, 0.5);
+    scene.add(ambient);
+    const dir1 = new THREE.DirectionalLight(0xffffff, 0.9);
+    dir1.position.set(1, 2, 1);
+    scene.add(dir1);
+    const dir2 = new THREE.DirectionalLight(0xffffff, 0.4);
+    dir2.position.set(-1, 0.5, -1);
+    scene.add(dir2);
+
+    const grid = new THREE.GridHelper(141.5 * 0.0254 * 2, 14, 0x2a333f, 0x161c22);
+    grid.position.y = 0;
+    scene.add(grid);
+
+    const targetGeo = new THREE.RingGeometry(0.04, 0.07, 16);
+    const targetMat = new THREE.MeshBasicMaterial({ color: 0xffd36d, side: THREE.DoubleSide });
+    const targetMesh = new THREE.Mesh(targetGeo, targetMat);
+    targetMesh.rotation.x = -Math.PI / 2;
+    scene.add(targetMesh);
+
+    let robotObj = null;
+    let turretNode = null;
+
+    function buildSchematicRobot() {
+      const g = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 0.56), new THREE.MeshStandardMaterial({ color: 0x2a3340, metalness: 0.4, roughness: 0.4 }));
+      base.position.y = 0.04;
+      g.add(base);
+      const pivot = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 16), new THREE.MeshStandardMaterial({ color: 0xf4c430 }));
+      pivot.position.set(0, 0.09, 0.04);
+      g.add(pivot);
+      const turret = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, 0.2), new THREE.MeshStandardMaterial({ color: 0x4a5560, metalness: 0.5, roughness: 0.3 }));
+      turret.position.set(0, 0.115, 0.06);
+      g.add(turret);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.22, 12), new THREE.MeshStandardMaterial({ color: 0x1a1f26 }));
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.115, 0.18);
+      g.add(barrel);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.025, 0.12), new THREE.MeshStandardMaterial({ color: 0x7a2222 }));
+      hood.position.set(0, 0.135, 0.26);
+      g.add(hood);
+      return { obj: g, turret, hood, barrel, pivot };
+    }
+
+    const pathGeo = new THREE.BufferGeometry();
+    const pathMat = new THREE.LineBasicMaterial({ color: 0x4cc9f0, transparent: true, opacity: 0.5 });
+    const pathLine = new THREE.Line(pathGeo, pathMat);
+    pathLine.frustumCulled = false;
+    scene.add(pathLine);
+
+    const headingGeo = new THREE.ConeGeometry(0.04, 0.18, 12);
+    headingGeo.translate(0, 0, 0.09);
+    const headingArrow = new THREE.Mesh(headingGeo, new THREE.MeshBasicMaterial({ color: 0x4cc9f0 }));
+    scene.add(headingArrow);
+
+    const velGeo = new THREE.CylinderGeometry(0.008, 0.008, 1, 8);
+    velGeo.translate(0, 0, 0.5);
+    const velArrow = new THREE.Mesh(velGeo, new THREE.MeshBasicMaterial({ color: 0x3ddc97 }));
+    scene.add(velArrow);
+
+    const impactGeo = new THREE.RingGeometry(0.05, 0.08, 12);
+    const impactMat = new THREE.MeshBasicMaterial({ color: 0x3ddc97, transparent: true, opacity: 0.4 });
+    const impactMesh = new THREE.Mesh(impactGeo, impactMat);
+    impactMesh.rotation.x = -Math.PI / 2;
+    scene.add(impactMesh);
+
+    function loadGLB(url) {
+      return new Promise((resolve, reject) => {
+        new GLTFLoader().load(url, resolve, undefined, reject);
+      });
+    }
+
+    const loadingEl = document.getElementById('loading');
+
+    Promise.all([
+      loadGLB('./assets/field_lod_v2.glb').catch(() => {
+        return loadGLB('./assets/field.glb').catch(() => null);
+      }),
+      loadGLB('./assets/robot.glb').catch(() => null),
+    ]).then(([fieldGltf, robotGltf]) => {
+      if (fieldGltf) {
+        scene.add(fieldGltf.scene);
+        fieldGltf.scene.traverse(c => { if (c.isMesh) c.castShadow = true; c.receiveShadow = true; });
+      }
+      if (robotGltf) {
+        robotObj = robotGltf.scene;
+        robotObj.scale.setScalar(1);
+        robotObj.position.set(0, 0, 0);
+        scene.add(robotObj);
+        robotGltf.scene.traverse(c => {
+          const n = (c.name || '').toLowerCase();
+          if (n.includes('turret_pivot') && !turretNode) turretNode = c;
+        });
+      }
+      if (!robotObj) {
+        const schem = buildSchematicRobot();
+        robotObj = schem.obj;
+        turretNode = schem.turret;
+        scene.add(robotObj);
+      }
+      loadingEl.style.display = 'none';
+      animate();
+    }).catch(err => {
+      console.error(err);
+      loadingEl.innerHTML = 'Error loading models: ' + err.message;
+    });
+
+    /* ========================================================================
+       Action canvas (2D top-down overlay)
+       ======================================================================== */
+    const acCanvas = document.getElementById('action');
+    const acCtx = acCanvas.getContext('2d');
+    let acW = 0, acH = 0;
+    function resizeAction() {
+      const rect = acCanvas.parentElement.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      acW = rect.width; acH = rect.height;
+      acCanvas.width = Math.floor(acW * dpr);
+      acCanvas.height = Math.floor(acH * dpr);
+      acCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', () => {
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      resizeAction();
+    });
+    resizeAction();
+
+    function drawActionStrip() {
+      const cx = acW / 2, cy = acH / 2;
+      const scale = Math.min(acW, acH) * 0.34;
+      acCtx.clearRect(0, 0, acW, acH);
+
+      acCtx.strokeStyle = 'rgba(255,255,255,0.08)';
+      acCtx.beginPath(); acCtx.arc(cx, cy, scale * 1.5, 0, Math.PI * 2); acCtx.stroke();
+
+      acCtx.strokeStyle = 'rgba(255,255,255,0.12)';
+      acCtx.beginPath(); acCtx.moveTo(cx - scale * 1.6, cy); acCtx.lineTo(cx + scale * 1.6, cy); acCtx.stroke();
+      acCtx.beginPath(); acCtx.moveTo(cx, cy - scale * 1.6); acCtx.lineTo(cx, cy + scale * 1.6); acCtx.stroke();
+
+      if (state.path.show && state.path.waypoints.length > 1) {
+        acCtx.strokeStyle = 'rgba(76, 201, 240, 0.45)';
+        acCtx.lineWidth = 1.5;
+        acCtx.beginPath();
+        acCtx.moveTo(cx + state.path.waypoints[0].x * scale, cy - state.path.waypoints[0].y * scale);
+        for (let i = 1; i < state.path.waypoints.length; i++)
+          acCtx.lineTo(cx + state.path.waypoints[i].x * scale, cy - state.path.waypoints[i].y * scale);
+        acCtx.stroke();
+        for (const wp of state.path.waypoints) {
+          acCtx.fillStyle = '#4cc9f0';
+          acCtx.beginPath(); acCtx.arc(cx + wp.x * scale, cy - wp.y * scale, 3, 0, Math.PI * 2); acCtx.fill();
+        }
+      }
+
+      acCtx.fillStyle = '#ffd36d';
+      acCtx.beginPath(); acCtx.arc(cx + state.target.x * scale, cy - state.target.y * scale, 5, 0, Math.PI * 2); acCtx.fill();
+      acCtx.strokeStyle = '#ffd36d'; acCtx.lineWidth = 1;
+      acCtx.beginPath(); acCtx.arc(cx + state.target.x * scale, cy - state.target.y * scale, 7, 0, Math.PI * 2); acCtx.stroke();
+
+      acCtx.save();
+      acCtx.translate(cx, cy);
+      acCtx.rotate(state.robot.heading_deg * Math.PI / 180);
+      acCtx.fillStyle = '#4a5560';
+      acCtx.fillRect(-0.16 * scale, -0.28 * scale, 0.32 * scale, 0.56 * scale);
+      acCtx.rotate(state.tracking.theta_rel_deg * Math.PI / 180);
+      acCtx.strokeStyle = '#f4c430'; acCtx.lineWidth = 2;
+      acCtx.beginPath(); acCtx.moveTo(0, 0.1 * scale); acCtx.lineTo(0, 0.42 * scale); acCtx.stroke();
+      acCtx.fillStyle = '#f4c430'; acCtx.beginPath(); acCtx.arc(0, 0.42 * scale, 3, 0, Math.PI * 2); acCtx.fill();
+      acCtx.restore();
+
+      const vScale = scale * 0.5;
+      acCtx.strokeStyle = '#3ddc97'; acCtx.lineWidth = 2;
+      acCtx.beginPath(); acCtx.moveTo(cx, cy); acCtx.lineTo(cx + state.motion.vx * vScale, cy - state.motion.vy * vScale); acCtx.stroke();
+      acCtx.fillStyle = '#3ddc97'; acCtx.beginPath(); acCtx.arc(cx + state.motion.vx * vScale, cy - state.motion.vy * vScale, 3, 0, Math.PI * 2); acCtx.fill();
+
+      acCtx.save();
+      acCtx.translate(cx + state.robot.x * scale, cy - state.robot.y * scale);
+      acCtx.rotate(state.robot.heading_deg * Math.PI / 180 + state.tracking.theta_rel_deg * Math.PI / 180);
+      acCtx.strokeStyle = '#3ddc97'; acCtx.lineWidth = 2;
+      acCtx.beginPath(); acCtx.moveTo(0, 0); acCtx.lineTo(0, state.shot.exit_vel_m_s * scale * 0.55); acCtx.stroke();
+      acCtx.fillStyle = '#3ddc97'; acCtx.beginPath(); acCtx.arc(0, state.shot.exit_vel_m_s * scale * 0.55, 3, 0, Math.PI * 2); acCtx.fill();
+      acCtx.restore();
+
+      const g = 9.81, v0 = state.shot.exit_vel_m_s, theta = state.shot.hood_deg * Math.PI / 180;
+      const tFlight = (v0 * Math.sin(theta) + Math.sqrt((v0 * Math.sin(theta)) ** 2 + 2 * g * 0.55)) / g;
+      const range = v0 * Math.cos(theta) * tFlight;
+      acCtx.save();
+      acCtx.translate(cx + state.robot.x * scale, cy - state.robot.y * scale);
+      acCtx.rotate(state.robot.heading_deg * Math.PI / 180 + state.tracking.theta_rel_deg * Math.PI / 180);
+      acCtx.strokeStyle = 'rgba(61,220,151,0.35)'; acCtx.lineWidth = 1; acCtx.setLineDash([4, 4]);
+      acCtx.beginPath(); acCtx.moveTo(0, 0.12 * scale); acCtx.lineTo(0, (0.12 + range) * scale); acCtx.stroke();
+      acCtx.setLineDash([]);
+      acCtx.fillStyle = 'rgba(61,220,151,0.5)';
+      acCtx.beginPath(); acCtx.arc(0, (0.12 + range) * scale, 3, 0, Math.PI * 2); acCtx.fill();
+      acCtx.restore();
+    }
+
+    /* ========================================================================
+       Animation loop — apply server state to Three.js
+       ======================================================================== */
+    let last = performance.now();
+    function animate() {
+      requestAnimationFrame(animate);
+      const now = performance.now();
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+
+      controls.update();
+
+      if (robotObj) {
+        robotObj.position.set(state.robot.x, 0, state.robot.y);
+        robotObj.rotation.y = state.robot.heading_deg * Math.PI / 180;
+        headingArrow.position.copy(robotObj.position);
+        headingArrow.position.y = 0.08;
+        headingArrow.rotation.y = state.robot.heading_deg * Math.PI / 180;
+      }
+
+      if (turretNode) {
+        turretNode.rotation.y = state.servo.theta_turret_deg * Math.PI / 180;
+      }
+
+      targetMesh.position.set(state.target.x, 0.01, state.target.y);
+
+      const turretWorld = new THREE.Vector3();
+      if (turretNode) turretNode.getWorldDirection(turretWorld);
+      else turretWorld.set(0, 0, 1);
+      const launchDir = new THREE.Vector3(turretWorld.x, Math.sin(state.shot.hood_deg * Math.PI / 180), turretWorld.z).normalize();
+      const turretPos = turretNode ? new THREE.Vector3().setFromMatrixPosition(turretNode.matrixWorld) : new THREE.Vector3(state.robot.x, 0.115, state.robot.y);
+      velArrow.position.copy(turretPos).addScaledVector(launchDir, 0.12);
+      velArrow.lookAt(velArrow.position.clone().add(launchDir));
+      velArrow.scale.set(1, state.shot.exit_vel_m_s * 0.35, 1);
+
+      const g = 9.81, v0 = state.shot.exit_vel_m_s, th = state.shot.hood_deg * Math.PI / 180;
+      const tFlight = (v0 * Math.sin(th) + Math.sqrt((v0 * Math.sin(th)) ** 2 + 2 * g * 0.55)) / g;
+      const range = v0 * Math.cos(th) * tFlight;
+      impactMesh.position.copy(turretPos).addScaledVector(launchDir, range + 0.12);
+      impactMesh.position.y = 0.01;
+
+      if (state.path.show && state.path.waypoints.length > 1) {
+        const pts = [];
+        for (const wp of state.path.waypoints) pts.push(wp.x, 0.02, wp.y);
+        pathGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+        pathLine.visible = true;
+      } else {
+        pathLine.visible = false;
+      }
+
+      renderer.render(scene, camera);
+      drawActionStrip();
+    }
+
+    connectWS();
+  </script>
+</body>
+</html>
